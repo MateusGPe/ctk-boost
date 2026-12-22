@@ -72,6 +72,24 @@ def _capture_widget_win32(widget: tk.Misc) -> Image.Image | None:
     PW_RENDERFULLCONTENT = 0x00000002
     DIB_RGB_COLORS = 0
     BI_RGB = 0
+    RDW_INVALIDATE = 0x0001
+    RDW_ALLCHILDREN = 0x0080
+    RDW_UPDATENOW = 0x0100
+    RDW_FLAGS = RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN
+
+    def _dwm_settle(min_seconds: float = 0.05) -> None:
+        t0 = time.monotonic()
+        try:
+            dwmapi = ctypes.windll.dwmapi
+            dwmapi.DwmFlush.argtypes = []
+            dwmapi.DwmFlush.restype = ctypes.c_long
+            dwmapi.DwmFlush()
+            dwmapi.DwmFlush()
+        except OSError:
+            pass
+        remaining = min_seconds - (time.monotonic() - t0)
+        if remaining > 0:
+            time.sleep(remaining)
 
     class BITMAPINFOHEADER(ctypes.Structure):
         _fields_ = [
@@ -103,6 +121,8 @@ def _capture_widget_win32(widget: tk.Misc) -> Image.Image | None:
     user32.GetWindowRect.restype = wintypes.BOOL
     user32.UpdateWindow.argtypes = [wintypes.HWND]
     user32.UpdateWindow.restype = wintypes.BOOL
+    user32.RedrawWindow.argtypes = [wintypes.HWND, ctypes.c_void_p, ctypes.c_void_p, wintypes.UINT]
+    user32.RedrawWindow.restype = wintypes.BOOL
     user32.GetWindowDC.argtypes = [wintypes.HWND]
     user32.GetWindowDC.restype = wintypes.HDC
     user32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
@@ -136,74 +156,94 @@ def _capture_widget_win32(widget: tk.Misc) -> Image.Image | None:
     widget_hwnd = int(widget.winfo_id())
     root_hwnd = user32.GetAncestor(widget_hwnd, GA_ROOT) or widget_hwnd
 
-    user32.UpdateWindow(root_hwnd)
-    gdi32.GdiFlush()
+    last_crop: Image.Image | None = None
+    for attempt in range(10):
+        if attempt == 0:
+            user32.UpdateWindow(root_hwnd)
+            gdi32.GdiFlush()
+            _dwm_settle(0.05)
+        else:
+            widget.update_idletasks()
+            widget.update()
+            user32.RedrawWindow(root_hwnd, None, None, RDW_FLAGS)
+            gdi32.GdiFlush()
+            _dwm_settle(0.03)
 
-    root_rect = wintypes.RECT()
-    widget_rect = wintypes.RECT()
-    if not user32.GetWindowRect(root_hwnd, ctypes.byref(root_rect)):
-        return None
-    if not user32.GetWindowRect(widget_hwnd, ctypes.byref(widget_rect)):
-        return None
+        root_rect = wintypes.RECT()
+        widget_rect = wintypes.RECT()
+        if not user32.GetWindowRect(root_hwnd, ctypes.byref(root_rect)):
+            continue
+        if not user32.GetWindowRect(widget_hwnd, ctypes.byref(widget_rect)):
+            continue
 
-    root_w = root_rect.right - root_rect.left
-    root_h = root_rect.bottom - root_rect.top
-    if root_w <= 0 or root_h <= 0:
-        return None
+        root_w = root_rect.right - root_rect.left
+        root_h = root_rect.bottom - root_rect.top
+        if root_w <= 0 or root_h <= 0:
+            continue
 
-    wnd_dc = None
-    mem_dc = None
-    hbmp = None
-    old_obj = None
-    try:
-        wnd_dc = user32.GetWindowDC(root_hwnd)
-        if not wnd_dc:
-            return None
-        mem_dc = gdi32.CreateCompatibleDC(wnd_dc)
-        if not mem_dc:
-            return None
-        hbmp = gdi32.CreateCompatibleBitmap(wnd_dc, root_w, root_h)
-        if not hbmp:
-            return None
-        old_obj = gdi32.SelectObject(mem_dc, hbmp)
+        wnd_dc = None
+        mem_dc = None
+        hbmp = None
+        old_obj = None
+        full_img: Image.Image | None = None
+        try:
+            wnd_dc = user32.GetWindowDC(root_hwnd)
+            if not wnd_dc:
+                continue
+            mem_dc = gdi32.CreateCompatibleDC(wnd_dc)
+            if not mem_dc:
+                continue
+            hbmp = gdi32.CreateCompatibleBitmap(wnd_dc, root_w, root_h)
+            if not hbmp:
+                continue
+            old_obj = gdi32.SelectObject(mem_dc, hbmp)
 
-        ok = user32.PrintWindow(root_hwnd, mem_dc, PW_RENDERFULLCONTENT)
-        if not ok:
-            ok = user32.PrintWindow(root_hwnd, mem_dc, 0)
-        if not ok:
-            return None
+            ok = user32.PrintWindow(root_hwnd, mem_dc, PW_RENDERFULLCONTENT)
+            if not ok:
+                ok = user32.PrintWindow(root_hwnd, mem_dc, 0)
+            if not ok:
+                continue
 
-        buf = ctypes.create_string_buffer(root_w * root_h * 4)
-        bmi = BITMAPINFO()
-        bmi.bmiHeader.biSize = ctypes.sizeof(BITMAPINFOHEADER)
-        bmi.bmiHeader.biWidth = root_w
-        bmi.bmiHeader.biHeight = -root_h  # top-down DIB
-        bmi.bmiHeader.biPlanes = 1
-        bmi.bmiHeader.biBitCount = 32
-        bmi.bmiHeader.biCompression = BI_RGB
+            buf = ctypes.create_string_buffer(root_w * root_h * 4)
+            bmi = BITMAPINFO()
+            bmi.bmiHeader.biSize = ctypes.sizeof(BITMAPINFOHEADER)
+            bmi.bmiHeader.biWidth = root_w
+            bmi.bmiHeader.biHeight = -root_h  # top-down DIB
+            bmi.bmiHeader.biPlanes = 1
+            bmi.bmiHeader.biBitCount = 32
+            bmi.bmiHeader.biCompression = BI_RGB
 
-        rows = gdi32.GetDIBits(mem_dc, hbmp, 0, root_h, buf, ctypes.byref(bmi), DIB_RGB_COLORS)
-        if not rows:
-            return None
+            rows = gdi32.GetDIBits(mem_dc, hbmp, 0, root_h, buf, ctypes.byref(bmi), DIB_RGB_COLORS)
+            if not rows:
+                continue
 
-        full_img = Image.frombuffer("RGB", (root_w, root_h), buf, "raw", "BGRX", 0, 1).copy()
-    finally:
-        if old_obj and mem_dc:
-            gdi32.SelectObject(mem_dc, old_obj)
-        if hbmp:
-            gdi32.DeleteObject(hbmp)
-        if mem_dc:
-            gdi32.DeleteDC(mem_dc)
-        if wnd_dc:
-            user32.ReleaseDC(root_hwnd, wnd_dc)
+            full_img = Image.frombuffer("RGB", (root_w, root_h), buf, "raw", "BGRX", 0, 1).copy()
+        finally:
+            if old_obj and mem_dc:
+                gdi32.SelectObject(mem_dc, old_obj)
+            if hbmp:
+                gdi32.DeleteObject(hbmp)
+            if mem_dc:
+                gdi32.DeleteDC(mem_dc)
+            if wnd_dc:
+                user32.ReleaseDC(root_hwnd, wnd_dc)
 
-    left = max(0, widget_rect.left - root_rect.left)
-    top = max(0, widget_rect.top - root_rect.top)
-    right = min(root_w, widget_rect.right - root_rect.left)
-    bottom = min(root_h, widget_rect.bottom - root_rect.top)
-    if right <= left or bottom <= top:
-        return None
-    return full_img.crop((left, top, right, bottom))
+        if full_img is None:
+            continue
+
+        left = max(0, widget_rect.left - root_rect.left)
+        top = max(0, widget_rect.top - root_rect.top)
+        right = min(root_w, widget_rect.right - root_rect.left)
+        bottom = min(root_h, widget_rect.bottom - root_rect.top)
+        if right <= left or bottom <= top:
+            continue
+
+        crop = full_img.crop((left, top, right, bottom))
+        last_crop = crop
+        if crop.getbbox() is not None:
+            return crop
+
+    return last_crop
 
 
 def capture_widget_image(root: tk.Misc, widget: tk.Misc) -> Image.Image:

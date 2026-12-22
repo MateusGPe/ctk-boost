@@ -284,3 +284,4 @@ $RECYCLE.BIN/
 .directory
 .Trash-*
 benchmarks/results/
+tmp/
