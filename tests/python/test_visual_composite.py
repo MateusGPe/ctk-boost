@@ -10,6 +10,7 @@ Run with:
 from __future__ import annotations
 
 import sys
+import time
 import tkinter as tk
 
 import customtkinter as ctk
@@ -19,6 +20,7 @@ from PIL import Image, ImageGrab
 from visual_audit_helpers import (
     assert_images_match,
     capture_pair,
+    capture_widget_image,
     pump_ui,
     reset_ctk_globals,  # noqa: F401
 )
@@ -312,13 +314,7 @@ def test_ctk_scrollable_frame(request, orientation: str):
 
     def grab_outer(root: ctk.CTk, widget: tk.Misc) -> Image.Image:
         # Capture the parent frame (which contains the border, label, and scrollbar).
-        pump_ui(root, rounds=2)
-        target = getattr(widget, "_parent_frame", widget)
-        x = target.winfo_rootx()
-        y = target.winfo_rooty()
-        w = max(1, target.winfo_width())
-        h = max(1, target.winfo_height())
-        return ImageGrab.grab(bbox=(x, y, x + w, y + h)).convert("RGB")
+        return capture_widget_image(root, getattr(widget, "_parent_frame", widget))
 
     unpatched, patched = capture_pair(build, root_bg=bg, capture_fn=grab_outer)
     assert_images_match(unpatched, patched, request.node.name)
@@ -336,7 +332,7 @@ def test_ctk_toplevel(request):
         root.withdraw()
         top = ctk.CTkToplevel(root, fg_color=bg)
         top.overrideredirect(True)
-        top.geometry("260x140+20+20")
+        top.geometry("260x140+200+200")
         top.attributes("-topmost", True)
         frame = ctk.CTkFrame(top, corner_radius=12, border_width=2, fg_color="#2a2d34", border_color="#4a5568")
         frame.pack(fill="both", expand=True, padx=12, pady=12)
@@ -356,11 +352,19 @@ def test_ctk_input_dialog(request):
             title="Visual Audit Dialog",
         )
         dialog.overrideredirect(True)
-        dialog.geometry("300x180+20+20")
+        dialog.geometry("300x180+200+200")
         dialog.attributes("-topmost", True)
         # Prevent modal grab from blocking teardown under Xvfb.
         dialog.grab_release()
         return dialog
 
-    unpatched, patched = capture_pair(build)
+    def wait_for_widgets(root: ctk.CTk, widget: tk.Misc) -> None:
+        deadline = time.monotonic() + 0.5
+        while not hasattr(widget, "_entry") and time.monotonic() < deadline:
+            time.sleep(0.01)
+            root.update_idletasks()
+            root.update()
+        pump_ui(root, rounds=2, target=widget)
+
+    unpatched, patched = capture_pair(build, after_build=wait_for_widgets)
     assert_images_match(unpatched, patched, request.node.name)
