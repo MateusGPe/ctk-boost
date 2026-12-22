@@ -1,13 +1,48 @@
 [build-system]
-requires = ["scikit-build-core>=0.9.0", "nanobind>=2.0.0"]
+requires = ["scikit-build-core>=0.11.0", "nanobind>=2.0.0"]
 build-backend = "scikit_build_core.build"
 
 [project]
 name = "ctk-boost"
 version = "0.1.0"
-description = "High-performance Blend2D rendering backend that monkey-patches CustomTkinter"
+description = "High-performance C++20 SDF 9-slice rendering backend that monkey-patches CustomTkinter"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+    { name = "MateusGPe", email = "26400067+MateusGPe@users.noreply.github.com" },
+]
 requires-python = ">=3.10"
+keywords = [
+    "customtkinter",
+    "tkinter",
+    "rendering",
+    "sdf",
+    "gui",
+    "performance",
+    "nanobind",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: C++",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Topic :: Software Development :: User Interfaces",
+]
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/MateusGPe/ctk-boost"
+Repository = "https://github.com/MateusGPe/ctk-boost"
+Issues = "https://github.com/MateusGPe/ctk-boost/issues"
 
 [project.optional-dependencies]
 dev = [
@@ -21,6 +56,11 @@ cmake.version = ">=3.24"
 ninja.make-fallback = true
 build-dir = "build/{wheel_tag}"
 wheel.packages = ["python/ctk_boost"]
+sdist.exclude = [
+    ".github",
+    "benchmarks",
+    "uv.lock",
+]
 
 [tool.scikit-build.cmake.define]
 CMAKE_BUILD_TYPE = "Release"
@@ -37,6 +77,7 @@ addopts = "-v --strict-markers"
 build = "cp310-* cp311-* cp312-* cp313-* cp314-*"
 skip = "*-musllinux_* *-win32 *_i686 pp*"
 build-verbosity = 1
+test-command = "python -c \"import ctk_boost; assert ctk_boost.__version__\""
 
 [tool.cibuildwheel.linux]
 archs = ["auto"]

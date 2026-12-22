@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import atexit
 import math
 import time
 import tkinter as tk
@@ -19,6 +20,8 @@ _canvas_states: weakref.WeakKeyDictionary[Any, CanvasRenderState] = weakref.Weak
 # key: (csize, corner_index, r_key, bw_key, fg, bd, bg, straight) -> tk.PhotoImage
 _corner_photo_cache: dict[int, dict[tuple[Any, ...], tk.PhotoImage]] = {}
 _corner_renderers: dict[int, Any] = {}
+_interp_tokens: dict[int, object] = {}
+_interp_finalizers: dict[int, weakref.finalize] = {}
 
 # Capacity rounding & shrink hysteresis for fallback full-frame path (mirrors src/renderer.cpp)
 _SMALL_ALIGN = 32
@@ -29,7 +32,7 @@ _SHRINK_HYSTERESIS_FRAMES = 8
 
 # Coalesced after_idle batch flushing (one Tcl after_idle callback per interpreter)
 _coalescing_enabled: bool = True
-_dirty_by_interp: dict[int, set[CanvasRenderState]] = {}
+_dirty_by_interp: dict[int, weakref.WeakSet[CanvasRenderState]] = {}
 _scheduled_after: dict[int, tuple[weakref.ref[Any], str]] = {}
 
 # Opt-in lightweight phase profiling hooks
@@ -307,6 +310,7 @@ class CanvasRenderState:
     """Holds 9-slice canvas items or reusable fallback Renderer/PhotoImage for one CTkCanvas."""
 
     __slots__ = (
+        "__weakref__",
         "renderer",
         "photo",
         "photo_name",
@@ -678,7 +682,7 @@ class CanvasRenderState:
         interp = self.interp_addr
         bucket = _dirty_by_interp.get(interp)
         if bucket is None:
-            bucket = set()
+            bucket = weakref.WeakSet()
             _dirty_by_interp[interp] = bucket
         bucket.add(self)
 
@@ -939,6 +943,61 @@ class CanvasRenderState:
         self.last_key = key
 
 
+def _ensure_interp_cleanup(canvas: Any, interp_addr: int) -> None:
+    """Register per-interpreter cleanup on root destruction/GC (idempotent per live root)."""
+    if interp_addr in _interp_tokens:
+        return
+    token = object()
+    _interp_tokens[interp_addr] = token
+    try:
+        root = canvas._root()
+    except Exception:
+        root = None
+    if root is None:
+        return
+
+    try:
+        _interp_finalizers[interp_addr] = weakref.finalize(
+            root, clear_interp_state, interp_addr, token
+        )
+    except TypeError:
+        pass
+
+    root_w = getattr(root, "_w", None)
+    if root_w is not None:
+        try:
+            def _on_root_destroy(w_name: str) -> None:
+                if w_name == root_w:
+                    clear_interp_state(interp_addr, token)
+
+            cmd_name = root.register(_on_root_destroy)
+            root.tk.call("bind", root_w, "<Destroy>", f"+{cmd_name} %W")
+        except Exception:
+            pass
+
+
+def clear_interp_state(interp_addr: int, expected_token: object | None = None) -> None:
+    """Release all caches, pending renders, and Renderer instances for one Tcl interpreter."""
+    if expected_token is not None and _interp_tokens.get(interp_addr) is not expected_token:
+        return
+    _interp_tokens.pop(interp_addr, None)
+    fin = _interp_finalizers.pop(interp_addr, None)
+    if fin is not None:
+        fin.detach()
+    scheduled = _scheduled_after.pop(interp_addr, None)
+    if scheduled is not None:
+        canvas_ref, after_id = scheduled
+        canvas = canvas_ref()
+        if canvas is not None:
+            try:
+                canvas.after_cancel(after_id)
+            except Exception:
+                pass
+    _dirty_by_interp.pop(interp_addr, None)
+    _corner_photo_cache.pop(interp_addr, None)
+    _corner_renderers.pop(interp_addr, None)
+
+
 def get_state(canvas: Any) -> CanvasRenderState | None:
     return _canvas_states.get(canvas)
 
@@ -948,6 +1007,7 @@ def get_or_create_state(canvas: Any) -> CanvasRenderState:
     if state is None:
         state = CanvasRenderState(canvas)
         _canvas_states[canvas] = state
+        _ensure_interp_cleanup(canvas, state.interp_addr)
     return state
 
 
@@ -957,10 +1017,17 @@ def clear_all_states() -> None:
         if canvas is not None:
             try:
                 canvas.after_cancel(after_id)
-            except tk.TclError:
+            except Exception:
                 pass
+    for fin in list(_interp_finalizers.values()):
+        fin.detach()
+    _interp_finalizers.clear()
+    _interp_tokens.clear()
     _scheduled_after.clear()
     _dirty_by_interp.clear()
     _corner_photo_cache.clear()
     _corner_renderers.clear()
     _canvas_states.clear()
+
+
+atexit.register(clear_all_states)

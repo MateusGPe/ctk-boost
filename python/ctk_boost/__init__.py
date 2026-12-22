@@ -1,4 +1,4 @@
-"""ctk-boost: High-performance Blend2D rendering backend for CustomTkinter."""
+"""ctk-boost: High-performance C++20 SDF 9-slice rendering backend for CustomTkinter."""
 
 from .compat import (
     CompatibilityReport,
