@@ -100,6 +100,75 @@ def _count_outliers(diff: Image.Image, tolerance: int) -> tuple[int, int]:
     return outliers, total
 
 
+def _format_diff_text_report(
+    unpatched: Image.Image,
+    patched: Image.Image,
+    diff: Image.Image,
+    aa_tolerance: int,
+) -> list[str]:
+    """Build a compact plain-text diagnostic summary of image differences for CI logs."""
+    w, h = diff.size
+    data = diff.get_flattened_data()
+
+    max_delta = 0
+    worst_idx = 0
+    min_x, min_y = w, h
+    max_x, max_y = -1, -1
+
+    for idx, (r, g, b) in enumerate(data):
+        d = r if r >= g and r >= b else (g if g >= b else b)
+        if d > max_delta:
+            max_delta = d
+            worst_idx = idx
+        if d > aa_tolerance:
+            y, x = divmod(idx, w)
+            if x < min_x:
+                min_x = x
+            if x > max_x:
+                max_x = x
+            if y < min_y:
+                min_y = y
+            if y > max_y:
+                max_y = y
+
+    wy, wx = divmod(worst_idx, w)
+    u_worst = unpatched.getpixel((wx, wy))
+    p_worst = patched.getpixel((wx, wy))
+    lines = [
+        f"  Image size={w}x{h}, max_delta={max_delta} at ({wx},{wy}): unpatched={u_worst} vs patched={p_worst}",
+    ]
+    if max_x >= min_x and max_y >= min_y:
+        lines.append(
+            f"  Outlier bbox (delta>{aa_tolerance}): ({min_x},{min_y})-({max_x},{max_y})"
+        )
+
+    # Compact ASCII heatmap of mean/max channel delta across a coarse grid.
+    cols = min(24, w)
+    rows = min(8, h)
+    ramp = " .:-=+*#%@"
+    lines.append(f"  ASCII diff map ({cols}x{rows}, '.'=0 .. '@'=255):")
+    for gy in range(rows):
+        y0 = gy * h // rows
+        y1 = max(y0 + 1, (gy + 1) * h // rows)
+        row_chars: list[str] = []
+        for gx in range(cols):
+            x0 = gx * w // cols
+            x1 = max(x0 + 1, (gx + 1) * w // cols)
+            cell_max = 0
+            for yy in range(y0, y1):
+                base = yy * w
+                for xx in range(x0, x1):
+                    r, g, b = data[base + xx]
+                    d = r if r >= g and r >= b else (g if g >= b else b)
+                    if d > cell_max:
+                        cell_max = d
+            level = min(len(ramp) - 1, (cell_max * (len(ramp) - 1) + 254) // 255)
+            row_chars.append(ramp[level])
+        lines.append("    |" + "".join(row_chars) + "|")
+
+    return lines
+
+
 def assert_images_match(
     unpatched: Image.Image,
     patched: Image.Image,
@@ -141,6 +210,7 @@ def assert_images_match(
         ]
         if sample_failures:
             details.append("  Sample mismatches: " + "; ".join(sample_failures))
+        details.extend(_format_diff_text_report(unpatched, patched, diff, aa_tolerance))
         details.append(f"  Saved diff artifact: {artifact}")
         pytest.fail("\n".join(details))
 
