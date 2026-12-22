@@ -85,8 +85,7 @@ inline bool parse_alpha_f(std::string_view sv, uint8_t& out) noexcept {
     buf[sv.size()] = '\0';
     char* end = nullptr;
     double val = std::strtod(buf, &end);
-    if (end != buf + sv.size() || !std::isfinite(val)) return false;
-    val = std::clamp(val, 0.0, 1.0);
+    if (end != buf + sv.size() || !std::isfinite(val) || val < 0.0 || val > 1.0) return false;
     out = static_cast<uint8_t>(val * 255.0 + 0.5);
     return true;
 }

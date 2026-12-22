@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 namespace ctk_boost {
 
@@ -20,36 +21,46 @@ constexpr int kLargeAlign = 64;
 constexpr int kSmallThreshold = 256;
 constexpr int kHugeThreshold = 1024;
 constexpr int kShrinkHysteresisFrames = 8;
+constexpr size_t kMaxBufferBytes = 1024ull * 1024ull * 1024ull; // 1 GiB safety cap
 
-inline int align_up(int value, int alignment) noexcept {
-    return ((value + alignment - 1) / alignment) * alignment;
+inline bool align_up_checked(int value, int alignment, int& out) noexcept {
+    const int64_t v = static_cast<int64_t>(value);
+    const int64_t a = static_cast<int64_t>(alignment);
+    const int64_t aligned = ((v + a - 1) / a) * a;
+    if (aligned <= 0 || aligned > std::numeric_limits<int>::max()) {
+        return false;
+    }
+    out = static_cast<int>(aligned);
+    return true;
 }
 
-inline int calc_target_capacity(int needed, int current_cap) noexcept {
+inline bool calc_target_capacity(int needed, int current_cap, int& out) noexcept {
     if (needed <= current_cap) {
-        return current_cap;
+        out = current_cap;
+        return true;
     }
     if (needed <= kSmallThreshold) {
-        return align_up(needed, kSmallAlign);
+        return align_up_checked(needed, kSmallAlign, out);
     }
     if (needed > kHugeThreshold) {
-        return align_up(needed, kLargeAlign);
+        return align_up_checked(needed, kLargeAlign, out);
     }
-    return align_up(needed + needed / 4, kLargeAlign);
+    return align_up_checked(needed + needed / 4, kLargeAlign, out);
 }
 
-inline int calc_shrink_capacity(int needed) noexcept {
+inline bool calc_shrink_capacity(int needed, int& out) noexcept {
     if (needed <= kSmallThreshold) {
-        return align_up(needed, kSmallAlign);
+        return align_up_checked(needed, kSmallAlign, out);
     }
     if (needed > kHugeThreshold) {
-        return align_up(needed, kLargeAlign);
+        return align_up_checked(needed, kLargeAlign, out);
     }
-    return align_up(needed + needed / 4, kLargeAlign);
+    return align_up_checked(needed + needed / 4, kLargeAlign, out);
 }
 
 inline bool should_shrink_axis(int needed, int current_cap) noexcept {
-    return current_cap > kSmallThreshold && needed * 2 + 128 < current_cap;
+    const int64_t threshold = static_cast<int64_t>(needed) * 2 + 128;
+    return current_cap > kSmallThreshold && threshold < static_cast<int64_t>(current_cap);
 }
 
 inline double safe_scale(double s) noexcept {
@@ -379,14 +390,22 @@ bool Renderer::prepare_surface(int width, int height, const Color& bg_color) {
     int new_cap_h = cap_height_;
 
     if (need_realloc) {
-        new_cap_w = (width > cap_width_) ? calc_target_capacity(width, cap_width_) : cap_width_;
-        new_cap_h = (height > cap_height_) ? calc_target_capacity(height, cap_height_) : cap_height_;
+        if (width > cap_width_ && !calc_target_capacity(width, cap_width_, new_cap_w)) {
+            return false;
+        }
+        if (height > cap_height_ && !calc_target_capacity(height, cap_height_, new_cap_h)) {
+            return false;
+        }
         shrink_streak_ = 0;
     } else if (should_shrink_axis(width, cap_width_) || should_shrink_axis(height, cap_height_)) {
         ++shrink_streak_;
         if (shrink_streak_ >= kShrinkHysteresisFrames) {
-            new_cap_w = should_shrink_axis(width, cap_width_) ? calc_shrink_capacity(width) : cap_width_;
-            new_cap_h = should_shrink_axis(height, cap_height_) ? calc_shrink_capacity(height) : cap_height_;
+            if (should_shrink_axis(width, cap_width_)) {
+                if (!calc_shrink_capacity(width, new_cap_w)) return false;
+            }
+            if (should_shrink_axis(height, cap_height_)) {
+                if (!calc_shrink_capacity(height, new_cap_h)) return false;
+            }
             need_realloc = (new_cap_w < cap_width_ || new_cap_h < cap_height_);
             shrink_streak_ = 0;
         }
@@ -395,7 +414,15 @@ bool Renderer::prepare_surface(int width, int height, const Color& bg_color) {
     }
 
     if (need_realloc) {
-        const size_t new_stride = static_cast<size_t>(new_cap_w) * 4u;
+        const int64_t new_stride_i64 = static_cast<int64_t>(new_cap_w) * 4;
+        if (new_stride_i64 <= 0 || new_stride_i64 > std::numeric_limits<int>::max()) {
+            return false;
+        }
+        const size_t new_stride = static_cast<size_t>(new_stride_i64);
+        const size_t max_bytes = std::min(buffer_.max_size(), kMaxBufferBytes);
+        if (static_cast<size_t>(new_cap_h) > max_bytes / new_stride) {
+            return false;
+        }
         const size_t total_bytes = new_stride * static_cast<size_t>(new_cap_h);
         buffer_.resize(total_bytes);
         pixel_data_ = buffer_.data();

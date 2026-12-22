@@ -384,8 +384,10 @@ def patch(on_incompatible: OnIncompatiblePolicy = "warn") -> CompatibilityReport
                 r = float(corner_radius)
                 bw = float(border_width)
                 if not (math.isfinite(r) and math.isfinite(bw)) or iw <= 0 or ih <= 0:
+                    safe_r = r if math.isfinite(r) else 0.0
+                    safe_bw = bw if math.isfinite(bw) else 0.0
                     return orig_draw_rect(
-                        self, width, height, corner_radius, border_width, overwrite_preferred_drawing_method
+                        self, width, height, safe_r, safe_bw, overwrite_preferred_drawing_method
                     )
                 canvas = self._canvas
                 state = get_or_create_state(canvas)

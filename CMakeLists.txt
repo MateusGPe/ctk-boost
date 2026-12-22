@@ -9,6 +9,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 option(CTK_BOOST_BUILD_PYTHON "Build the _ctk_boost Python extension module" ON)
 option(CTK_BOOST_BUILD_TESTS "Build the pure C++ GoogleTest suite" OFF)
+option(CTK_BOOST_BUILD_FUZZ "Build the libFuzzer render pipeline harness" OFF)
 option(CTK_BOOST_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 
 # ------------------------------------------------------------------------------
@@ -71,12 +72,25 @@ if(CTK_BOOST_BUILD_TESTS)
     )
     add_executable(test_renderer
         tests/cpp/test_renderer.cpp
+        tests/cpp/test_adversarial_renderer.cpp
     )
     target_link_libraries(test_renderer PRIVATE ctk_boost_core GTest::gtest_main)
     ctk_boost_apply_flags(test_renderer)
 
     include(GoogleTest)
     gtest_discover_tests(test_renderer)
+endif()
+
+# ------------------------------------------------------------------------------
+# LibFuzzer Guided Fuzz Target (Clang + ASan + UBSan)
+# ------------------------------------------------------------------------------
+if(CTK_BOOST_BUILD_FUZZ)
+    add_executable(ctk_boost_fuzz
+        tests/fuzz/fuzz_render_pipeline.cpp
+    )
+    target_link_libraries(ctk_boost_fuzz PRIVATE ctk_boost_core)
+    target_compile_options(ctk_boost_fuzz PRIVATE -O1 -g -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer)
+    target_link_options(ctk_boost_fuzz PRIVATE -fsanitize=fuzzer,address,undefined)
 endif()
 
 # ------------------------------------------------------------------------------

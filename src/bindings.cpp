@@ -198,7 +198,10 @@ bool render_with_radii(
         params.bg_corner_bl = bg_corner_bl ? parse_or_throw(*bg_corner_bl, "bg_corner_bl") : params.bg_color;
     }
 
-    return renderer.render_rounded_rect(params);
+    if (!renderer.render_rounded_rect(params)) {
+        throw nb::value_error("width and height exceed maximum supported surface size");
+    }
+    return true;
 }
 
 } // namespace

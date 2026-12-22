@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ctk_boost/color.hpp"
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -137,8 +138,8 @@ public:
     bool render_vertical_split_rect(const VerticalSplitRectParams& params);
 
     void set_logical_size(int width, int height) noexcept {
-        width_ = width;
-        height_ = height;
+        width_ = std::clamp(width, 0, cap_width_);
+        height_ = std::clamp(height, 0, cap_height_);
     }
 
     const uint8_t* data() const noexcept { return pixel_data_; }

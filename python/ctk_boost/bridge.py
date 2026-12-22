@@ -251,6 +251,8 @@ def extract_interp_address(widget_or_tk: Any) -> int:
     if isinstance(widget_or_tk, int):
         if widget_or_tk == 0:
             raise ValueError("Invalid NULL Tcl_Interp pointer address (0)")
+        if widget_or_tk < 0:
+            raise ValueError(f"Invalid negative Tcl_Interp pointer address ({widget_or_tk})")
         return widget_or_tk
 
     tk_engine = getattr(widget_or_tk, "tk", widget_or_tk)
@@ -471,7 +473,7 @@ class CanvasRenderState:
         if self.image_item_id is not None:
             self._clear_full_surface_item(canvas)
 
-        ic = orig_itemconfig if orig_itemconfig is not None else canvas.itemconfig
+        ic = orig_itemconfig if orig_itemconfig is not None else type(canvas).itemconfig
         tk_call = canvas.tk.call
         canvas_w = canvas._w
 
@@ -715,7 +717,10 @@ class CanvasRenderState:
             key: tuple[Any, ...] = (
                 "rect", self.width, self.height, self.corner_radius, self.border_width, fg, bd, bg, corners_key
             )
-            if key == self.last_key and (self.ns_active or self.image_item_id is not None):
+            if (
+                key == self.last_key
+                and (self.ns_active or (self.image_item_id is not None and self.photo_shrink_streak == 0))
+            ):
                 if _profiling_enabled:
                     _prof_cache_hits += 1
                 return
