@@ -61,12 +61,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install Tcl/Tk development files (Windows)
+        if: runner.os == 'Windows'
+        id: tcltk
+        uses: mamba-org/setup-micromamba@v3
+        with:
+          environment-name: ctk-boost-tcltk
+          create-args: >-
+            --channel conda-forge
+            tk=8.6.13
+          init-shell: none
+
       - name: Build and test wheels with cibuildwheel
         uses: pypa/cibuildwheel@v4.3.5
         env:
           CIBW_BUILD_VERBOSITY: 1
           CMAKE_BUILD_PARALLEL_LEVEL: 2
           CIBW_ENVIRONMENT_PASS_LINUX: CMAKE_BUILD_PARALLEL_LEVEL
+          CIBW_ENVIRONMENT_WINDOWS: ${{ runner.os == 'Windows' && format('CMAKE_PREFIX_PATH=''{0}/Library''', steps.tcltk.outputs.environment-path) || '' }}
 
       - name: Upload wheel artifacts
         uses: actions/upload-artifact@v4
