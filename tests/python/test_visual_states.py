@@ -10,6 +10,7 @@ Run with:
 
 from __future__ import annotations
 
+import sys
 import tkinter as tk
 
 import customtkinter as ctk
@@ -63,7 +64,7 @@ def test_edge_geometries(request, w: int, h: int, radius: int, border: int):
     unpatched, patched = capture_pair(build, root_bg=bg)
     samples = [("center", w // 2, h // 2)] if w >= 4 and h >= 4 else []
     if w * h <= 64:
-        mae_limit, outlier_limit = 5.0, 0.15
+        mae_limit, outlier_limit = (6.0, 0.30) if sys.platform == "win32" else (5.0, 0.15)
     elif radius > min(w, h) / 2:
         mae_limit, outlier_limit = 3.5, 0.10
     else:

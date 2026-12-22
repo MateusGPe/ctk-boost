@@ -13,7 +13,14 @@ def _read_bgra(buf: memoryview, stride: int, x: int, y: int) -> tuple[int, int, 
 
 @pytest.fixture(scope="module")
 def tk_root():
-    root = tk.Tk()
+    try:
+        root = tk.Tk()
+    except tk.TclError as exc:
+        # Windows Tcl/Tk occasionally fails with invalid command name "tcl_findLibrary"
+        # right after a previous root was destroyed in the same process.
+        if "tcl_findLibrary" not in str(exc):
+            raise
+        root = tk.Tk()
     root.withdraw()
     yield root
     root.destroy()

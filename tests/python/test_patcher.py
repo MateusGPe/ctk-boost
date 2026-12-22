@@ -191,14 +191,17 @@ def test_scrollbar_click_and_drag_with_patch(clean_patch, ctk_root):
 
     win = ctk.CTkToplevel(ctk_root)
     win.geometry("120x240")
+    win.attributes("-topmost", True)
     events = []
     sb = ctk.CTkScrollbar(win, width=16, height=200, command=lambda *args: events.append(args))
     sb.set(0.2, 0.5)
     sb.pack()
+    win.lift()
+    win.update_idletasks()
     win.update()
 
     # Clicking on the thumb (y=70 for [0.2, 0.5] of 200px) should grab without jumping
-    sb._canvas.event_generate("<Button-1>", x=8, y=70)
+    sb._canvas.event_generate("<Button-1>", x=8, y=70, when="tail")
     win.update()
     assert hasattr(sb, "_motion_center_offset")
     assert sb._start_value == pytest.approx(0.2)
@@ -206,7 +209,8 @@ def test_scrollbar_click_and_drag_with_patch(clean_patch, ctk_root):
 
     # Dragging should move smoothly without raising AttributeError
     events.clear()
-    sb._canvas.event_generate("<B1-Motion>", x=8, y=120)
+    # Include Button1Mask (0x100) so Windows Tk dispatches synthetic <B1-Motion>.
+    sb._canvas.event_generate("<B1-Motion>", x=8, y=120, state=0x100, when="tail")
     win.update()
     assert events and events[-1][0] == "moveto"
     assert sb._start_value > 0.2
@@ -214,7 +218,7 @@ def test_scrollbar_click_and_drag_with_patch(clean_patch, ctk_root):
     # Clicking on the track (near bottom, y=180) should reset offset to 0 and jump
     sb.set(0.0, 0.2)
     win.update()
-    sb._canvas.event_generate("<Button-1>", x=8, y=180)
+    sb._canvas.event_generate("<Button-1>", x=8, y=180, when="tail")
     win.update()
     assert sb._motion_center_offset == 0
     assert sb._end_value > 0.5
