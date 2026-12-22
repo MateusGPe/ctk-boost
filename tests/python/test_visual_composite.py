@@ -9,6 +9,7 @@ Run with:
 
 from __future__ import annotations
 
+import sys
 import tkinter as tk
 
 import customtkinter as ctk
@@ -136,11 +137,15 @@ def test_ctk_combobox_states(request, state: str):
     assert_images_match(unpatched, patched, request.node.name, sample_points=[("bg_tl", 0, 0)])
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="tk.Menu.post() enters a blocking native Win32 modal menu loop",
+)
 def test_ctk_combobox_open_dropdown(request):
     bg = "#202020"
 
     def build(root: ctk.CTk) -> ctk.CTkComboBox:
-        root.geometry("260x200+0+0")
+        root.geometry("260x200+200+200")
         cb = ctk.CTkComboBox(
             root,
             values=["Blend2D", "Cairo", "Skia"],
@@ -204,11 +209,15 @@ def test_ctk_optionmenu_states(request, state: str):
     assert_images_match(unpatched, patched, request.node.name, sample_points=[("bg_tl", 0, 0)])
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="tk.Menu.post() enters a blocking native Win32 modal menu loop",
+)
 def test_ctk_optionmenu_open_dropdown(request):
     bg = "#202020"
 
     def build(root: ctk.CTk) -> ctk.CTkOptionMenu:
-        root.geometry("260x200+0+0")
+        root.geometry("260x200+200+200")
         om = ctk.CTkOptionMenu(
             root,
             values=["Fast", "Balanced", "Quality"],

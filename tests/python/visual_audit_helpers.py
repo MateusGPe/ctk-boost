@@ -7,6 +7,8 @@ generation, perceptual/exact-sample parity assertions, and patch-lifecycle setup
 from __future__ import annotations
 
 import re
+import sys
+import time
 import tkinter as tk
 from pathlib import Path
 from typing import Callable
@@ -33,7 +35,7 @@ def create_root(
     ctk.set_widget_scaling(widget_scaling)
     root = ctk.CTk()
     root.overrideredirect(True)
-    root.geometry("+0+0")
+    root.geometry("+200+200")
     root.attributes("-topmost", True)
     if bg_color is not None:
         root.configure(fg_color=bg_color)
@@ -41,9 +43,18 @@ def create_root(
 
 
 def pump_ui(root: tk.Misc, rounds: int = 2) -> None:
-    """Flush Tk geometry and CustomTkinter deferred draw callbacks under Xvfb."""
+    """Flush Tk geometry and CustomTkinter deferred draw callbacks."""
     root.lift()
     for _ in range(rounds):
+        root.update_idletasks()
+        root.update()
+    if sys.platform == "win32":
+        # Allow Windows DWM compositor to present overrideredirect windows before screen grab.
+        root.attributes("-topmost", True)
+        root.lift()
+        root.update_idletasks()
+        root.update()
+        time.sleep(0.05)
         root.update_idletasks()
         root.update()
 
