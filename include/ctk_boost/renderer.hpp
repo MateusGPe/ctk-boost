@@ -1,11 +1,11 @@
 #pragma once
 
-#include "ctk2d/color.hpp"
+#include "ctk_boost/color.hpp"
 #include <blend2d.h>
 #include <cstddef>
 #include <cstdint>
 
-namespace ctk2d {
+namespace ctk_boost {
 
 struct CornerRadii {
     double top_left = 0.0;
@@ -139,4 +139,4 @@ private:
     int stride_ = 0;
 };
 
-} // namespace ctk2d
+} // namespace ctk_boost

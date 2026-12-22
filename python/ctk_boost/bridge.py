@@ -1,4 +1,4 @@
-"""Bridge between CustomTkinter canvases and the _ctk2d Blend2D renderer."""
+"""Bridge between CustomTkinter canvases and the _ctk_boost Blend2D renderer."""
 
 from __future__ import annotations
 
@@ -6,9 +6,9 @@ import tkinter as tk
 import weakref
 from typing import Any
 
-from . import _ctk2d
+from . import _ctk_boost
 
-SURFACE_TAG = "ctk2d_surface"
+SURFACE_TAG = "ctk_boost_surface"
 
 _named_color_cache: dict[str, str] = {}
 _canvas_states: weakref.WeakKeyDictionary[Any, CanvasRenderState] = weakref.WeakKeyDictionary()
@@ -40,7 +40,7 @@ def extract_interp_address(widget_or_tk: Any) -> int:
 
 
 def resolve_color(canvas: tk.Canvas, color: Any, fallback: str = "#00000000") -> str:
-    """Normalize a color string to a format _ctk2d accepts, resolving Tk named colors via winfo_rgb."""
+    """Normalize a color string to a format _ctk_boost accepts, resolving Tk named colors via winfo_rgb."""
     if not color:
         return fallback
     color_str = str(color).strip()
@@ -52,14 +52,14 @@ def resolve_color(canvas: tk.Canvas, color: Any, fallback: str = "#00000000") ->
 
     # Fast path: valid hex / rgb() / rgba()
     if color_str.startswith("#") or color_str.startswith(("rgb(", "rgba(", "RGB(", "RGBA(")):
-        if _ctk2d.parse_color(color_str) is not None:
+        if _ctk_boost.parse_color(color_str) is not None:
             return color_str
 
     cached = _named_color_cache.get(color_str)
     if cached is not None:
         return cached
 
-    if _ctk2d.parse_color(color_str) is not None:
+    if _ctk_boost.parse_color(color_str) is not None:
         _named_color_cache[color_str] = color_str
         return color_str
 
@@ -121,7 +121,7 @@ class CanvasRenderState:
     )
 
     def __init__(self, canvas: tk.Canvas) -> None:
-        self.renderer = _ctk2d.Renderer()
+        self.renderer = _ctk_boost.Renderer()
         self.photo: tk.PhotoImage | None = None
         self.photo_size: tuple[int, int] = (0, 0)
         self.image_item_id: int | None = None

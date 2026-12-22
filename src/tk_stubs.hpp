@@ -12,7 +12,7 @@
 #include <tcl.h>
 #include <tk.h>
 
-namespace ctk2d {
+namespace ctk_boost {
 
 inline constexpr int kTclStubMagic86 = static_cast<int>(0xFCA3BACF);
 inline constexpr int kTclStubMagic90 = static_cast<int>(0xFCA3BAD3);
@@ -79,4 +79,4 @@ inline int init_tk_stubs(Tcl_Interp* interp) {
     return TCL_OK;
 }
 
-} // namespace ctk2d
+} // namespace ctk_boost

@@ -3,7 +3,7 @@ requires = ["scikit-build-core>=0.9.0", "nanobind>=2.0.0"]
 build-backend = "scikit_build_core.build"
 
 [project]
-name = "ctk2d"
+name = "ctk-boost"
 version = "0.1.0"
 description = "High-performance Blend2D rendering backend that monkey-patches CustomTkinter"
 requires-python = ">=3.10"
@@ -20,13 +20,13 @@ dev = [
 cmake.version = ">=3.24"
 ninja.make-fallback = true
 build-dir = "build/{wheel_tag}"
-wheel.packages = ["python/ctk2d"]
+wheel.packages = ["python/ctk_boost"]
 
 [tool.scikit-build.cmake.define]
 CMAKE_BUILD_TYPE = "Release"
 CMAKE_GENERATOR = "Ninja"
-CTK2D_BUILD_PYTHON = "ON"
-CTK2D_BUILD_TESTS = "OFF"
+CTK_BOOST_BUILD_PYTHON = "ON"
+CTK_BOOST_BUILD_TESTS = "OFF"
 
 [tool.pytest.ini_options]
 testpaths = ["tests/python"]

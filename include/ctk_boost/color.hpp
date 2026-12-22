@@ -10,7 +10,7 @@
 #include <optional>
 #include <string_view>
 
-namespace ctk2d {
+namespace ctk_boost {
 
 namespace detail {
 
@@ -186,4 +186,4 @@ struct Color {
     }
 };
 
-} // namespace ctk2d
+} // namespace ctk_boost

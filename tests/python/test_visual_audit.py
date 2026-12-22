@@ -1,6 +1,6 @@
-"""Automated visual rendering audit suite for ctk2d using Xvfb and Pillow.
+"""Automated visual rendering audit suite for ctk-boost using Xvfb and Pillow.
 
-Compares unpatched CustomTkinter (ground truth) against ctk2d-patched output
+Compares unpatched CustomTkinter (ground truth) against ctk-boost-patched output
 across widget types, corner radii, border widths, DPI scaling, appearance modes,
 extreme geometries, and dynamic state updates.
 
@@ -19,7 +19,7 @@ import customtkinter as ctk
 import pytest
 from PIL import Image, ImageChops, ImageDraw, ImageGrab, ImageStat
 
-import ctk2d
+import ctk_boost
 
 ARTIFACTS_DIR = Path(__file__).resolve().parent.parent / "artifacts"
 
@@ -163,13 +163,13 @@ def capture_pair(
     root_bg: str | None = None,
     after_build: Callable[[ctk.CTk, tk.Misc], None] | None = None,
 ) -> tuple[Image.Image, Image.Image]:
-    """Render and capture a widget both unpatched and patched with ctk2d."""
+    """Render and capture a widget both unpatched and patched with ctk-boost."""
     results: list[Image.Image] = []
     for use_patch in (False, True):
-        if ctk2d.is_patched():
-            ctk2d.unpatch()
+        if ctk_boost.is_patched():
+            ctk_boost.unpatch()
         if use_patch:
-            ctk2d.patch()
+            ctk_boost.patch()
 
         root = _create_root(
             appearance_mode=appearance_mode,
@@ -186,21 +186,21 @@ def capture_pair(
             results.append(img)
         finally:
             root.destroy()
-            if ctk2d.is_patched():
-                ctk2d.unpatch()
+            if ctk_boost.is_patched():
+                ctk_boost.unpatch()
 
     return results[0], results[1]
 
 
 @pytest.fixture(autouse=True)
 def _reset_ctk_globals():
-    if ctk2d.is_patched():
-        ctk2d.unpatch()
+    if ctk_boost.is_patched():
+        ctk_boost.unpatch()
     ctk.set_appearance_mode("Dark")
     ctk.set_widget_scaling(1.0)
     yield
-    if ctk2d.is_patched():
-        ctk2d.unpatch()
+    if ctk_boost.is_patched():
+        ctk_boost.unpatch()
     ctk.set_appearance_mode("Dark")
     ctk.set_widget_scaling(1.0)
 
@@ -374,7 +374,7 @@ def test_ctk_entry(request):
 
     def build(root: ctk.CTk) -> ctk.CTkEntry:
         entry = ctk.CTkEntry(root, width=200, height=36, corner_radius=8, border_width=2, bg_color=bg)
-        entry.insert(0, "Hello ctk2d")
+        entry.insert(0, "Hello ctk-boost")
         entry.pack(padx=12, pady=12)
         return entry
 
@@ -680,10 +680,10 @@ def test_unpatch_restores_original_rendering(request):
         root1.destroy()
 
     # Patch, verify active, then unpatch and capture again
-    ctk2d.patch()
-    assert ctk2d.is_patched()
-    ctk2d.unpatch()
-    assert not ctk2d.is_patched()
+    ctk_boost.patch()
+    assert ctk_boost.is_patched()
+    ctk_boost.unpatch()
+    assert not ctk_boost.is_patched()
 
     root2 = _create_root(bg_color=bg)
     try:

@@ -1,5 +1,5 @@
-#include "ctk2d/color.hpp"
-#include "ctk2d/renderer.hpp"
+#include "ctk_boost/color.hpp"
+#include "ctk_boost/renderer.hpp"
 #include "tk_stubs.hpp"
 
 #include <nanobind/nanobind.h>
@@ -19,14 +19,14 @@ using namespace nb::literals;
 
 namespace {
 
-using ctk2d::Color;
-using ctk2d::CornerRadii;
-using ctk2d::ProgressBarParams;
-using ctk2d::Renderer;
-using ctk2d::RoundedRectParams;
-using ctk2d::ScrollbarParams;
-using ctk2d::SliderParams;
-using ctk2d::VerticalSplitRectParams;
+using ctk_boost::Color;
+using ctk_boost::CornerRadii;
+using ctk_boost::ProgressBarParams;
+using ctk_boost::Renderer;
+using ctk_boost::RoundedRectParams;
+using ctk_boost::ScrollbarParams;
+using ctk_boost::SliderParams;
+using ctk_boost::VerticalSplitRectParams;
 
 Color parse_or_throw(const std::string& s, const char* name) {
     auto parsed = Color::try_parse(s);
@@ -41,7 +41,7 @@ void ensure_tk_stubs(Tcl_Interp* interp) {
     static bool s_initialized = false;
     std::lock_guard<std::mutex> lock(s_mutex);
     if (!s_initialized) {
-        if (ctk2d::init_tk_stubs(interp) != TCL_OK) {
+        if (ctk_boost::init_tk_stubs(interp) != TCL_OK) {
             throw std::runtime_error("Failed to initialize Tcl/Tk stubs");
         }
         s_initialized = true;
@@ -140,8 +140,8 @@ bool render_with_radii(
 
 } // namespace
 
-NB_MODULE(_ctk2d, m) {
-    m.doc() = "ctk2d Blend2D rendering backend";
+NB_MODULE(_ctk_boost, m) {
+    m.doc() = "ctk-boost Blend2D rendering backend";
 
     m.def(
         "parse_color",

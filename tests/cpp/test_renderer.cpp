@@ -1,19 +1,19 @@
-#include "ctk2d/color.hpp"
-#include "ctk2d/renderer.hpp"
+#include "ctk_boost/color.hpp"
+#include "ctk_boost/renderer.hpp"
 
 #include <gtest/gtest.h>
 #include <cstdint>
 
 namespace {
 
-using ctk2d::Color;
-using ctk2d::CornerRadii;
-using ctk2d::ProgressBarParams;
-using ctk2d::Renderer;
-using ctk2d::RoundedRectParams;
-using ctk2d::ScrollbarParams;
-using ctk2d::SliderParams;
-using ctk2d::VerticalSplitRectParams;
+using ctk_boost::Color;
+using ctk_boost::CornerRadii;
+using ctk_boost::ProgressBarParams;
+using ctk_boost::Renderer;
+using ctk_boost::RoundedRectParams;
+using ctk_boost::ScrollbarParams;
+using ctk_boost::SliderParams;
+using ctk_boost::VerticalSplitRectParams;
 
 // Read pixel at (x, y) in BL_FORMAT_PRGB32 little-endian [B, G, R, A]
 Color pixel_at(const Renderer& r, int x, int y) {

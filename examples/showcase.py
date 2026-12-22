@@ -1,4 +1,4 @@
-"""Interactive CustomTkinter widget showcase with live ctk2d vs stock toggle.
+"""Interactive CustomTkinter widget showcase with live ctk-boost vs stock toggle.
 
 Run:
     python examples/showcase.py
@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 import time
 import customtkinter as ctk
-import ctk2d
+import ctk_boost
 
 TABLE_ROWS = 30
 FEED_CARDS = 60
@@ -32,11 +32,11 @@ class ShowcaseApp(ctk.CTk):
 
     def __init__(self) -> None:
         super().__init__()
-        self.title("ctk2d — CustomTkinter Widget Showcase")
+        self.title("ctk-boost — CustomTkinter Widget Showcase")
         self.geometry("1040x720")
         self.minsize(820, 560)
 
-        self._use_ctk2d = ctk2d.is_patched()
+        self._use_ctk_boost = ctk_boost.is_patched()
         self._content: ctk.CTkFrame | None = None
         self._last_times: dict[str, float] = {}
         self._stress_running = False
@@ -67,7 +67,7 @@ class ShowcaseApp(ctk.CTk):
         title.grid(row=0, column=0, padx=(14, 8), pady=10)
 
         self._backend_var = ctk.StringVar(
-            value="ctk2d (Blend2D)" if self._use_ctk2d else "Stock CTk"
+            value="ctk-boost (Blend2D)" if self._use_ctk_boost else "Stock CTk"
         )
         self._backend_switch = ctk.CTkSwitch(
             bar,
@@ -76,7 +76,7 @@ class ShowcaseApp(ctk.CTk):
             onvalue=1,
             offvalue=0,
         )
-        if self._use_ctk2d:
+        if self._use_ctk_boost:
             self._backend_switch.select()
         else:
             self._backend_switch.deselect()
@@ -112,12 +112,12 @@ class ShowcaseApp(ctk.CTk):
 
     def _on_toggle_backend(self) -> None:
         self._stop_stress()
-        self._use_ctk2d = bool(self._backend_switch.get())
-        if self._use_ctk2d:
-            ctk2d.patch()
-            self._backend_var.set("ctk2d (Blend2D)")
+        self._use_ctk_boost = bool(self._backend_switch.get())
+        if self._use_ctk_boost:
+            ctk_boost.patch()
+            self._backend_var.set("ctk-boost (Blend2D)")
         else:
-            ctk2d.unpatch()
+            ctk_boost.unpatch()
             self._backend_var.set("Stock CTk")
         self._rebuild_showcase()
 
@@ -126,7 +126,7 @@ class ShowcaseApp(ctk.CTk):
         ctk.set_appearance_mode(mode.lower())
         self.update_idletasks()
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
-        backend = "ctk2d" if self._use_ctk2d else "stock"
+        backend = "ctk-boost" if self._use_ctk_boost else "stock"
         self._timing_label.configure(
             text=f"recolor {mode.lower()} ({backend}): {elapsed_ms:6.1f} ms"
         )
@@ -156,7 +156,7 @@ class ShowcaseApp(ctk.CTk):
             return
         if self._stress_step >= STRESS_STEPS:
             total_ms = (time.perf_counter() - self._stress_start) * 1000.0
-            backend = "ctk2d" if self._use_ctk2d else "stock"
+            backend = "ctk-boost" if self._use_ctk_boost else "stock"
             avg_ms = total_ms / STRESS_STEPS
             self._stop_stress()
             self._timing_label.configure(
@@ -189,12 +189,12 @@ class ShowcaseApp(ctk.CTk):
 
     def _update_timing_banner(self, backend: str, elapsed_ms: float, widget_count: int) -> None:
         self._last_times[backend] = elapsed_ms
-        if "stock" in self._last_times and "ctk2d" in self._last_times:
+        if "stock" in self._last_times and "ctk-boost" in self._last_times:
             s_ms = self._last_times["stock"]
-            c_ms = self._last_times["ctk2d"]
+            c_ms = self._last_times["ctk-boost"]
             ratio = (s_ms / c_ms) if c_ms > 0 else 0.0
             self._timing_label.configure(
-                text=f"{widget_count} widgets | stock: {s_ms:.1f} ms | ctk2d: {c_ms:.1f} ms | {ratio:.2f}x"
+                text=f"{widget_count} widgets | stock: {s_ms:.1f} ms | ctk-boost: {c_ms:.1f} ms | {ratio:.2f}x"
             )
         else:
             self._timing_label.configure(
@@ -235,7 +235,7 @@ class ShowcaseApp(ctk.CTk):
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
         widget_count = _count_widgets(container)
 
-        backend = "ctk2d" if self._use_ctk2d else "stock"
+        backend = "ctk-boost" if self._use_ctk_boost else "stock"
         self._update_timing_banner(backend, elapsed_ms, widget_count)
 
     def _make_card(self, parent: ctk.CTkBaseClass, title: str, row: int, col: int) -> ctk.CTkFrame:
@@ -533,7 +533,7 @@ class ShowcaseApp(ctk.CTk):
         tb.insert(
             "1.0",
             "\n".join(
-                f"[Line {i:02d}] ctk2d accelerates rounded rects, progress bars, sliders, scrollbars, and split buttons."
+                f"[Line {i:02d}] ctk-boost accelerates rounded rects, progress bars, sliders, scrollbars, and split buttons."
                 for i in range(1, 36)
             ),
         )
@@ -555,7 +555,7 @@ class ShowcaseApp(ctk.CTk):
 def main() -> None:
     ctk.set_appearance_mode("dark")
     ctk.set_default_color_theme("blue")
-    ctk2d.patch()
+    ctk_boost.patch()
 
     app = ShowcaseApp()
     app.mainloop()

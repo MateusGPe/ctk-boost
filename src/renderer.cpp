@@ -1,9 +1,9 @@
-#include "ctk2d/renderer.hpp"
+#include "ctk_boost/renderer.hpp"
 
 #include <algorithm>
 #include <cmath>
 
-namespace ctk2d {
+namespace ctk_boost {
 
 namespace {
 
@@ -529,4 +529,4 @@ bool Renderer::render_vertical_split_rect(const VerticalSplitRectParams& params)
     return true;
 }
 
-} // namespace ctk2d
+} // namespace ctk_boost

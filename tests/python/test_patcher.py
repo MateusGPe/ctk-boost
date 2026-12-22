@@ -1,4 +1,4 @@
-"""Tests for ctk2d monkey-patching of CustomTkinter DrawEngine and CTkCanvas."""
+"""Tests for ctk-boost monkey-patching of CustomTkinter DrawEngine and CTkCanvas."""
 
 import tkinter as tk
 import pytest
@@ -8,13 +8,13 @@ from customtkinter.windows.widgets.core_rendering import DrawEngine, CTkCanvas
 
 @pytest.fixture
 def clean_patch():
-    import ctk2d
+    import ctk_boost
 
-    if ctk2d.is_patched():
-        ctk2d.unpatch()
-    yield ctk2d
-    if ctk2d.is_patched():
-        ctk2d.unpatch()
+    if ctk_boost.is_patched():
+        ctk_boost.unpatch()
+    yield ctk_boost
+    if ctk_boost.is_patched():
+        ctk_boost.unpatch()
 
 
 @pytest.fixture(scope="module")
@@ -26,7 +26,7 @@ def ctk_root():
 
 
 def test_patch_unpatch_and_idempotency(clean_patch):
-    ctk2d = clean_patch
+    ctk_boost = clean_patch
 
     orig_draw = DrawEngine.draw_rounded_rect_with_border
     orig_progress = DrawEngine.draw_rounded_progress_bar_with_border
@@ -37,10 +37,10 @@ def test_patch_unpatch_and_idempotency(clean_patch):
     orig_itemconfigure = CTkCanvas.itemconfigure
     orig_configure = CTkCanvas.configure
 
-    assert ctk2d.is_patched() is False
+    assert ctk_boost.is_patched() is False
 
-    ctk2d.patch()
-    assert ctk2d.is_patched() is True
+    ctk_boost.patch()
+    assert ctk_boost.is_patched() is True
     patched_draw = DrawEngine.draw_rounded_rect_with_border
     patched_itemconfig = CTkCanvas.itemconfig
     assert patched_draw is not orig_draw
@@ -51,12 +51,12 @@ def test_patch_unpatch_and_idempotency(clean_patch):
     assert patched_itemconfig is not orig_itemconfig
 
     # Calling patch() again must be idempotent (no double-wrapping)
-    ctk2d.patch()
+    ctk_boost.patch()
     assert DrawEngine.draw_rounded_rect_with_border is patched_draw
     assert CTkCanvas.itemconfig is patched_itemconfig
 
-    ctk2d.unpatch()
-    assert ctk2d.is_patched() is False
+    ctk_boost.unpatch()
+    assert ctk_boost.is_patched() is False
     assert DrawEngine.draw_rounded_rect_with_border is orig_draw
     assert DrawEngine.draw_rounded_progress_bar_with_border is orig_progress
     assert DrawEngine.draw_rounded_slider_with_border_and_button is orig_slider
@@ -67,13 +67,13 @@ def test_patch_unpatch_and_idempotency(clean_patch):
     assert CTkCanvas.configure is orig_configure
 
     # Calling unpatch() again must be a safe no-op
-    ctk2d.unpatch()
-    assert ctk2d.is_patched() is False
+    ctk_boost.unpatch()
+    assert ctk_boost.is_patched() is False
 
 
 def test_ctk_frame_and_button_render_with_patch(clean_patch, ctk_root):
-    ctk2d = clean_patch
-    ctk2d.patch()
+    ctk_boost = clean_patch
+    ctk_boost.patch()
 
     frame = ctk.CTkFrame(
         ctk_root,
@@ -87,26 +87,26 @@ def test_ctk_frame_and_button_render_with_patch(clean_patch, ctk_root):
     frame.pack()
     ctk_root.update_idletasks()
 
-    # Canvas should contain the ctk2d_surface PhotoImage item
-    surface_items = frame._canvas.find_withtag("ctk2d_surface")
+    # Canvas should contain the ctk_boost_surface PhotoImage item
+    surface_items = frame._canvas.find_withtag("ctk_boost_surface")
     assert len(surface_items) == 1
     assert frame._canvas.type(surface_items[0]) == "image"
 
     # Reconfiguring color and geometry reuses the same surface item
     frame.configure(fg_color="#228833", width=180, height=90)
     ctk_root.update_idletasks()
-    assert frame._canvas.find_withtag("ctk2d_surface") == surface_items
+    assert frame._canvas.find_withtag("ctk_boost_surface") == surface_items
 
     # Transparent fg_color should still succeed cleanly
     frame.configure(fg_color="transparent")
     ctk_root.update_idletasks()
-    assert len(frame._canvas.find_withtag("ctk2d_surface")) == 1
+    assert len(frame._canvas.find_withtag("ctk_boost_surface")) == 1
 
-    # CTkButton with text preserves text item above ctk2d_surface
+    # CTkButton with text preserves text item above ctk_boost_surface
     btn = ctk.CTkButton(ctk_root, text="Hello", corner_radius=8, width=120, height=36)
     btn.pack()
     ctk_root.update_idletasks()
-    btn_surface = btn._canvas.find_withtag("ctk2d_surface")
+    btn_surface = btn._canvas.find_withtag("ctk_boost_surface")
     assert len(btn_surface) == 1
     assert btn._text_label is not None
 
@@ -115,8 +115,8 @@ def test_ctk_frame_and_button_render_with_patch(clean_patch, ctk_root):
 
 
 def test_named_tk_color_resolution(clean_patch, ctk_root):
-    ctk2d = clean_patch
-    ctk2d.patch()
+    ctk_boost = clean_patch
+    ctk_boost.patch()
 
     frame = ctk.CTkFrame(
         ctk_root,
@@ -130,13 +130,13 @@ def test_named_tk_color_resolution(clean_patch, ctk_root):
     frame.pack()
     ctk_root.update_idletasks()
 
-    assert len(frame._canvas.find_withtag("ctk2d_surface")) == 1
+    assert len(frame._canvas.find_withtag("ctk_boost_surface")) == 1
     frame.destroy()
 
 
 def test_fallback_for_unsupported_methods(clean_patch, ctk_root):
-    ctk2d = clean_patch
-    ctk2d.patch()
+    ctk_boost = clean_patch
+    ctk_boost.patch()
 
     canvas = CTkCanvas(ctk_root, width=60, height=60, highlightthickness=0)
     engine = DrawEngine(canvas)
@@ -147,8 +147,8 @@ def test_fallback_for_unsupported_methods(clean_patch, ctk_root):
 
 
 def test_new_widgets_render_with_patch(clean_patch, ctk_root):
-    ctk2d = clean_patch
-    ctk2d.patch()
+    ctk_boost = clean_patch
+    ctk_boost.patch()
 
     pb = ctk.CTkProgressBar(ctk_root, width=160, height=14, corner_radius=7)
     pb.set(0.6)
@@ -171,8 +171,8 @@ def test_new_widgets_render_with_patch(clean_patch, ctk_root):
     ctk_root.update_idletasks()
 
     for w in (pb, sl, sb, opt, cb):
-        surface_items = w._canvas.find_withtag("ctk2d_surface")
-        assert len(surface_items) == 1, f"{type(w).__name__} missing ctk2d_surface"
+        surface_items = w._canvas.find_withtag("ctk_boost_surface")
+        assert len(surface_items) == 1, f"{type(w).__name__} missing ctk_boost_surface"
         assert w._canvas.type(surface_items[0]) == "image"
 
     for w in (pb, sl, sb, opt, cb):

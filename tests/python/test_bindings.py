@@ -1,4 +1,4 @@
-"""Tests for the _ctk2d nanobind extension module and Tk PhotoImage blitting."""
+"""Tests for the _ctk_boost nanobind extension module and Tk PhotoImage blitting."""
 
 import tkinter as tk
 import pytest
@@ -20,20 +20,20 @@ def tk_root():
 
 
 def test_parse_color():
-    from ctk2d import _ctk2d
+    from ctk_boost import _ctk_boost
 
-    assert _ctk2d.parse_color("#1f6aa5") == (0x1F, 0x6A, 0xA5, 255)
-    assert _ctk2d.parse_color("#f0a") == (255, 0, 170, 255)
-    assert _ctk2d.parse_color("transparent") == (0, 0, 0, 0)
-    assert _ctk2d.parse_color("rgba(10, 20, 30, 0.5)") == (10, 20, 30, 128)
-    assert _ctk2d.parse_color("not-a-color") is None
-    assert _ctk2d.parse_color("red") is None
+    assert _ctk_boost.parse_color("#1f6aa5") == (0x1F, 0x6A, 0xA5, 255)
+    assert _ctk_boost.parse_color("#f0a") == (255, 0, 170, 255)
+    assert _ctk_boost.parse_color("transparent") == (0, 0, 0, 0)
+    assert _ctk_boost.parse_color("rgba(10, 20, 30, 0.5)") == (10, 20, 30, 128)
+    assert _ctk_boost.parse_color("not-a-color") is None
+    assert _ctk_boost.parse_color("red") is None
 
 
 def test_render_rounded_rect_buffer_and_pixels():
-    from ctk2d import _ctk2d
+    from ctk_boost import _ctk_boost
 
-    r = _ctk2d.Renderer()
+    r = _ctk_boost.Renderer()
     ok = r.render_rounded_rect(
         width=100,
         height=60,
@@ -59,9 +59,9 @@ def test_render_rounded_rect_buffer_and_pixels():
 
 
 def test_render_independent_corner_radii():
-    from ctk2d import _ctk2d
+    from ctk_boost import _ctk_boost
 
-    r = _ctk2d.Renderer()
+    r = _ctk_boost.Renderer()
     ok = r.render_rounded_rect_radii(
         width=80,
         height=40,
@@ -83,9 +83,9 @@ def test_render_independent_corner_radii():
 
 
 def test_render_edge_cases():
-    from ctk2d import _ctk2d
+    from ctk_boost import _ctk_boost
 
-    r = _ctk2d.Renderer()
+    r = _ctk_boost.Renderer()
     # 1x1 canvas
     assert r.render_rounded_rect(1, 1, 0.0, 0.0, "#abcdef", "#000000", "#000000") is True
     assert _read_bgra(r.buffer(), r.stride, 0, 0) == (0xAB, 0xCD, 0xEF, 255)
@@ -98,17 +98,17 @@ def test_render_edge_cases():
         r.render_rounded_rect(-5, 10, 0.0, 0.0, "#ffffff", "#000000", "#000000")
 
     # Buffer before any valid render
-    empty = _ctk2d.Renderer()
+    empty = _ctk_boost.Renderer()
     assert empty.width == 0
     assert empty.height == 0
     assert empty.buffer() is None
 
 
 def test_blit_to_photo_roundtrip(tk_root):
-    from ctk2d import _ctk2d
+    from ctk_boost import _ctk_boost
 
     photo = tk.PhotoImage(master=tk_root, width=64, height=40)
-    r = _ctk2d.Renderer()
+    r = _ctk_boost.Renderer()
     assert r.render_rounded_rect(
         width=64,
         height=40,
@@ -129,9 +129,9 @@ def test_blit_to_photo_roundtrip(tk_root):
 
 
 def test_blit_to_photo_invalid_handle(tk_root):
-    from ctk2d import _ctk2d
+    from ctk_boost import _ctk_boost
 
-    r = _ctk2d.Renderer()
+    r = _ctk_boost.Renderer()
     r.render_rounded_rect(10, 10, 0.0, 0.0, "#ffffff", "#000000", "#000000")
     interp_addr = int(tk_root.tk.interpaddr())
 
@@ -143,9 +143,9 @@ def test_blit_to_photo_invalid_handle(tk_root):
 
 
 def test_render_new_primitives():
-    from ctk2d import _ctk2d
+    from ctk_boost import _ctk_boost
 
-    r = _ctk2d.Renderer()
+    r = _ctk_boost.Renderer()
 
     assert r.render_progress_bar(
         width=200,

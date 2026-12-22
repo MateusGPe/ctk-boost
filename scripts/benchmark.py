@@ -1,4 +1,4 @@
-"""Benchmark drawing 500 rounded rectangles before vs after ctk2d.patch()."""
+"""Benchmark drawing 500 rounded rectangles before vs after ctk_boost.patch()."""
 
 import time
 import customtkinter as ctk
@@ -33,14 +33,14 @@ def run_benchmark(label: str, count: int = 500) -> float:
 
 
 def main() -> None:
-    import ctk2d
+    import ctk_boost
 
     base_ms = run_benchmark("CustomTkinter (stock)")
-    ctk2d.patch()
+    ctk_boost.patch()
     try:
-        patched_ms = run_benchmark("CustomTkinter + ctk2d")
+        patched_ms = run_benchmark("CustomTkinter + ctk-boost")
     finally:
-        ctk2d.unpatch()
+        ctk_boost.unpatch()
 
     if patched_ms > 0:
         print(f"Speedup                 : {base_ms / patched_ms:.2f}x")
