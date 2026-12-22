@@ -1,0 +1,142 @@
+#pragma once
+
+#include "ctk2d/color.hpp"
+#include <blend2d.h>
+#include <cstddef>
+#include <cstdint>
+
+namespace ctk2d {
+
+struct CornerRadii {
+    double top_left = 0.0;
+    double top_right = 0.0;
+    double bottom_right = 0.0;
+    double bottom_left = 0.0;
+
+    static constexpr CornerRadii uniform(double r) noexcept {
+        return CornerRadii{r, r, r, r};
+    }
+};
+
+struct RoundedRectParams {
+    int width = 0;
+    int height = 0;
+    CornerRadii radii{};
+    double border_width = 0.0;
+    double scale = 1.0;
+    Color fill_color{0, 0, 0, 255};
+    Color border_color{0, 0, 0, 255};
+    Color bg_color{0, 0, 0, 0};
+    bool has_bg_corners = false;
+    Color bg_corner_tl{0, 0, 0, 0};
+    Color bg_corner_tr{0, 0, 0, 0};
+    Color bg_corner_br{0, 0, 0, 0};
+    Color bg_corner_bl{0, 0, 0, 0};
+    bool unpremultiply_alpha = false;
+};
+
+struct ProgressBarParams {
+    int width = 0;
+    int height = 0;
+    double corner_radius = 0.0;
+    double border_width = 0.0;
+    double progress_value_1 = 0.0;
+    double progress_value_2 = 0.0;
+    bool vertical = false;       // true for "n"/"s", false for "w"/"e"
+    bool reverse = false;        // true for "e" (right->left) or "n" (top->bottom)
+    double scale = 1.0;
+    Color fill_color{0, 0, 0, 255};
+    Color border_color{0, 0, 0, 255};
+    Color progress_color{0, 120, 215, 255};
+    Color bg_color{0, 0, 0, 0};
+    bool unpremultiply_alpha = false;
+};
+
+struct SliderParams {
+    int width = 0;
+    int height = 0;
+    double corner_radius = 0.0;
+    double border_width = 0.0;
+    double button_length = 0.0;
+    double button_corner_radius = 0.0;
+    double slider_value = 0.0;
+    bool vertical = false;
+    double scale = 1.0;
+    Color fill_color{0, 0, 0, 255};
+    Color border_color{0, 0, 0, 255};
+    Color progress_color{0, 120, 215, 255};
+    Color button_color{255, 255, 255, 255};
+    Color bg_color{0, 0, 0, 0};
+    bool unpremultiply_alpha = false;
+};
+
+struct ScrollbarParams {
+    int width = 0;
+    int height = 0;
+    double corner_radius = 0.0;
+    double border_spacing = 0.0;
+    double start_value = 0.0;
+    double end_value = 1.0;
+    bool vertical = true;
+    double scale = 1.0;
+    Color scrollbar_color{128, 128, 128, 255};
+    Color border_color{0, 0, 0, 0};
+    Color bg_color{0, 0, 0, 0};
+    bool unpremultiply_alpha = false;
+};
+
+struct VerticalSplitRectParams {
+    int width = 0;
+    int height = 0;
+    double corner_radius = 0.0;
+    double border_width = 0.0;
+    double left_section_width = 0.0;
+    double scale = 1.0;
+    Color left_fill_color{0, 0, 0, 255};
+    Color left_border_color{0, 0, 0, 255};
+    Color right_fill_color{0, 0, 0, 255};
+    Color right_border_color{0, 0, 0, 255};
+    Color bg_color{0, 0, 0, 0};
+    bool unpremultiply_alpha = false;
+};
+
+class Renderer {
+public:
+    Renderer() = default;
+    ~Renderer();
+
+    Renderer(const Renderer&) = delete;
+    Renderer& operator=(const Renderer&) = delete;
+    Renderer(Renderer&&) = delete;
+    Renderer& operator=(Renderer&&) = delete;
+
+    bool render_rounded_rect(const RoundedRectParams& params);
+    bool render_progress_bar(const ProgressBarParams& params);
+    bool render_slider(const SliderParams& params);
+    bool render_scrollbar(const ScrollbarParams& params);
+    bool render_vertical_split_rect(const VerticalSplitRectParams& params);
+
+    const uint8_t* data() const noexcept { return pixel_data_; }
+    int width() const noexcept { return width_; }
+    int height() const noexcept { return height_; }
+    int stride() const noexcept { return stride_; }
+    size_t byte_size() const noexcept {
+        return (stride_ > 0 && height_ > 0)
+            ? static_cast<size_t>(stride_) * static_cast<size_t>(height_)
+            : 0;
+    }
+
+private:
+    bool prepare_surface(int width, int height, const Color& bg_color);
+    void finish_surface(bool unpremultiply_alpha);
+
+    BLImage image_;
+    BLContext ctx_;
+    BLPath path_;
+    uint8_t* pixel_data_ = nullptr;
+    int width_ = 0;
+    int height_ = 0;
+    int stride_ = 0;
+};
+
+} // namespace ctk2d

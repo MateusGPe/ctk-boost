@@ -1,0 +1,285 @@
+# ==========================================
+# C / C++ Compiladores & Linkers
+# ==========================================
+# Arquivos objeto, pré-compilados e módulos C++20
+*.o
+*.obj
+*.ko
+*.lo
+*.slo
+*.gch
+*.pch
+*.pcm
+*.ifc
+*.d
+*.i
+*.ii
+*.s
+*.asm
+
+# Bibliotecas estáticas, dinâmicas e módulos Python compilados
+*.a
+*.la
+*.lai
+*.lib
+*.so
+*.so.*
+*.dylib
+*.dll
+*.pyd
+*.exp
+*.def
+
+# Executáveis, símbolos de depuração e core dumps
+*.exe
+*.out
+*.app
+*.ilk
+*.pdb
+*.dwo
+*.dwp
+*.su
+*.idb
+*.map
+*.tds
+*.dSYM/
+core
+core.*
+vgcore.*
+
+# MSVC / Visual Studio
+.vs/
+*.vcxproj.user
+*.filters
+*.sln.docstates
+*.opensdf
+*.sdf
+*.VC.db
+*.VC.VC.opendb
+ipch/
+x64/
+x86/
+Win32/
+ARM/
+ARM64/
+Debug/
+Release/
+RelWithDebInfo/
+MinSizeRel/
+
+# ==========================================
+# Build Systems & Gerenciadores C/C++
+# ==========================================
+# Diretórios de Build genéricos e específicos
+[Bb]uild/
+[Bb]uild-*/
+out/
+cmake-build-*/
+.cmake/
+_deps/
+
+# CMake
+CMakeFiles/
+CMakeCache.txt
+CMakeUserPresets.json
+cmake_install.cmake
+install_manifest.txt
+install_manifest_*.txt
+compile_commands.json
+CTestTestfile.cmake
+Testing/
+CPackConfig.cmake
+CPackSourceConfig.cmake
+_CPack_Packages/
+
+# Ninja, Make, Autotools, Meson, Bazel
+.ninja_deps
+.ninja_log
+build.ninja
+rules.ninja
+Makefile.in
+aclocal.m4
+autom4te.cache/
+config.h
+config.h.in
+config.log
+config.status
+configure
+libtool
+stamp-h1
+meson-info/
+meson-logs/
+meson-private/
+bazel-*
+
+# Gerenciadores de pacotes C++ (CPM / vcpkg / Conan / Hunter)
+cpm-package-lock.cmake
+.cpm-cache/
+vcpkg_installed/
+conaninfo.txt
+conanbuildinfo.*
+conan.lock
+CMakeUserPresets.json
+graph_info.json
+
+# ==========================================
+# Fuzzing, Sanitizers, Profiling & Análise Estática
+# ==========================================
+# libFuzzer / AFL / Crash artifacts
+crash-*
+leak-*
+timeout-*
+oom-*
+slow-unit-*
+fuzz-*.log
+corpus/
+artifacts/
+
+# Profiling & Sanitizers (Perf, Valgrind, GProf, Tracy)
+gmon.out
+perf.data
+perf.data.old
+callgrind.out.*
+cachegrind.out.*
+massif.out.*
+*.tracy
+asan.log*
+ubsan.log*
+tsan.log*
+msan.log*
+
+# Análise estática (Clang-Tidy, Cppcheck, Sonar)
+.clangd/
+clang-tidy-fixes.yaml
+cppcheck-build-dir/
+.sonar/
+.scannerwork/
+
+# ==========================================
+# Python Core, Ambientes & Empacotamento
+# ==========================================
+# Bytecode, caches e versões
+__pycache__/
+*.py[codz]
+*$py.class
+.python-version
+*.py.class
+
+# Ambientes virtuais (venv, Conda, Poetry, UV, Hatch, PDM)
+.venv/
+venv/
+env/
+ENV/
+.ENV/
+.conda/
+.pdm-build/
+.pdm.toml
+.uv/
+
+# Distribuição, Wheels e C-Extensions (scikit-build-core, setuptools, Cython, nanobind, pybind11)
+_skbuild/
+dist/
+sdist/
+wheels/
+share/python-wheels/
+*.egg-info/
+.eggs/
+develop-eggs/
+*.egg
+*.whl
+*.manifest
+*.spec
+MANIFEST
+pip-wheel-metadata/
+pip-log.txt
+pip-delete-this-directory.txt
+cython_debug/
+*.c.bak
+*.cpp.bak
+
+# ==========================================
+# Testes, Linters, Docs & Jupyter (Python + C++)
+# ==========================================
+# Test runners & caches
+.pytest_cache/
+.mypy_cache/
+.dmypy.json
+dmypy.json
+.pyre/
+.pytype/
+.ruff_cache/
+.hypothesis/
+.tox/
+.nox/
+.benchmarks/
+
+# Cobertura (Python + LLVM/GCC + LCOV)
+htmlcov/
+.coverage
+.coverage.*
+coverage.xml
+nosetests.xml
+*.cover
+*.py,cover
+*.lcov
+*.info
+*.gcno
+*.gcda
+*.gcov
+default.profraw
+*.profdata
+coverage_report/
+
+# Jupyter Notebooks & Documentação (Sphinx / Doxygen / MkDocs)
+.ipynb_checkpoints/
+*-checkpoint.ipynb
+docs/_build/
+site/
+doxygen/
+html/
+latex/
+
+# ==========================================
+# IDEs, Editores, Logs & Sistema Operacional
+# ==========================================
+# VS Code / JetBrains / Vim / Emacs / Zed
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+.idea/
+*.iml
+.zed/
+.cache/
+*.swp
+*.swo
+*~
+\#*\#
+.\#*
+
+# Variáveis de ambiente, temporários e logs
+*.log
+*.tmp
+*.temp
+*.bak
+*.orig
+*.rej
+.env
+.env.*
+!.env.example
+
+# macOS, Windows e Linux
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon?
+._*
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.lnk
+.directory
+.Trash-*
