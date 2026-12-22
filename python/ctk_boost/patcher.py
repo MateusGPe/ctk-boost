@@ -114,10 +114,27 @@ def _prepare_geometry(self: Any, width: float | int, height: float | int) -> tup
     return int(round(w)), int(round(h))
 
 
-def _clear_legacy_tags(canvas: Any, tags: tuple[str, ...]) -> None:
+_TAG_GROUP_RECT = 1
+_TAG_GROUP_PROGRESS = 2
+_TAG_GROUP_SLIDER = 4
+_TAG_GROUP_SCROLLBAR = 8
+_TAG_GROUP_VSPLIT = 16
+_TAG_GROUP_BG_CORNERS = 32
+
+
+def _clear_legacy_tags(
+    canvas: Any,
+    tags: tuple[str, ...],
+    state: Any = None,
+    group_bit: int = 0,
+) -> None:
+    if state is not None and group_bit and (state.legacy_tags_cleared & group_bit):
+        return
     for tag in tags:
         if canvas.find_withtag(tag):
             canvas.delete(tag)
+    if state is not None and group_bit:
+        state.legacy_tags_cleared |= group_bit
 
 
 def _capture_bg(canvas: Any, state: Any) -> None:
@@ -230,7 +247,7 @@ def patch(on_incompatible: OnIncompatiblePolicy = "warn") -> CompatibilityReport
                         elif tag_or_id == "background_corner_bottom_left":
                             state.has_bg_corners = True
                             state.bg_corner_bl = color
-                        state.render_and_blit(self, orig_itemconfig=orig_itemconfig)
+                        state.schedule_render(self, orig_itemconfig=orig_itemconfig)
                     return None
             except Exception as exc:
                 if _is_contract_error(exc):
@@ -249,7 +266,7 @@ def patch(on_incompatible: OnIncompatiblePolicy = "warn") -> CompatibilityReport
                     bg = opts.get("bg", opts.get("background"))
                     if bg is not None:
                         state.bg_color = bg
-                        state.render_and_blit(self, orig_itemconfig=orig_itemconfig)
+                        state.schedule_render(self, orig_itemconfig=orig_itemconfig)
             except Exception as exc:
                 if _is_contract_error(exc):
                     _warn_runtime_once(hook_name, exc)
@@ -290,6 +307,7 @@ def patch(on_incompatible: OnIncompatiblePolicy = "warn") -> CompatibilityReport
                 canvas = self._canvas
                 if not canvas.winfo_exists():
                     return False
+                state = get_or_create_state(canvas)
                 _clear_legacy_tags(
                     canvas,
                     (
@@ -299,8 +317,9 @@ def patch(on_incompatible: OnIncompatiblePolicy = "warn") -> CompatibilityReport
                         "background_corner_bottom_right",
                         "background_corner_bottom_left",
                     ),
+                    state=state,
+                    group_bit=_TAG_GROUP_BG_CORNERS,
                 )
-                state = get_or_create_state(canvas)
                 was_enabled = state.has_bg_corners
                 state.has_bg_corners = True
                 return not was_enabled
@@ -334,9 +353,8 @@ def patch(on_incompatible: OnIncompatiblePolicy = "warn") -> CompatibilityReport
                 if not canvas.winfo_exists():
                     return False
 
-                _clear_legacy_tags(canvas, ("border_parts", "inner_parts"))
-
                 state = get_or_create_state(canvas)
+                _clear_legacy_tags(canvas, ("border_parts", "inner_parts"), state=state, group_bit=_TAG_GROUP_RECT)
                 state.mode = "rect"
                 state.width = iw
                 state.height = ih
@@ -346,7 +364,7 @@ def patch(on_incompatible: OnIncompatiblePolicy = "warn") -> CompatibilityReport
 
                 created = state.ensure_surface(canvas, orig_itemconfig=orig_itemconfig)
                 if state.fg_color is not None:
-                    state.render_and_blit(canvas, orig_itemconfig=orig_itemconfig)
+                    state.schedule_render(canvas, orig_itemconfig=orig_itemconfig)
                 return created
             except Exception as exc:
                 if _is_contract_error(exc):
@@ -390,9 +408,8 @@ def patch(on_incompatible: OnIncompatiblePolicy = "warn") -> CompatibilityReport
                 if not canvas.winfo_exists():
                     return False
 
-                _clear_legacy_tags(canvas, ("border_parts", "inner_parts", "progress_parts"))
-
                 state = get_or_create_state(canvas)
+                _clear_legacy_tags(canvas, ("border_parts", "inner_parts", "progress_parts"), state=state, group_bit=_TAG_GROUP_PROGRESS)
                 state.mode = "progress"
                 state.width = iw
                 state.height = ih
@@ -405,7 +422,7 @@ def patch(on_incompatible: OnIncompatiblePolicy = "warn") -> CompatibilityReport
 
                 created = state.ensure_surface(canvas, orig_itemconfig=orig_itemconfig)
                 if state.fg_color is not None or state.progress_color is not None:
-                    state.render_and_blit(canvas, orig_itemconfig=orig_itemconfig)
+                    state.schedule_render(canvas, orig_itemconfig=orig_itemconfig)
                 return created
             except Exception as exc:
                 if _is_contract_error(exc):
@@ -449,9 +466,8 @@ def patch(on_incompatible: OnIncompatiblePolicy = "warn") -> CompatibilityReport
                 if not canvas.winfo_exists():
                     return False
 
-                _clear_legacy_tags(canvas, ("border_parts", "inner_parts", "progress_parts", "slider_parts"))
-
                 state = get_or_create_state(canvas)
+                _clear_legacy_tags(canvas, ("border_parts", "inner_parts", "progress_parts", "slider_parts"), state=state, group_bit=_TAG_GROUP_SLIDER)
                 state.mode = "slider"
                 state.width = iw
                 state.height = ih
@@ -465,7 +481,7 @@ def patch(on_incompatible: OnIncompatiblePolicy = "warn") -> CompatibilityReport
 
                 created = state.ensure_surface(canvas, orig_itemconfig=orig_itemconfig)
                 if state.fg_color is not None or state.slider_color is not None:
-                    state.render_and_blit(canvas, orig_itemconfig=orig_itemconfig)
+                    state.schedule_render(canvas, orig_itemconfig=orig_itemconfig)
                 return created
             except Exception as exc:
                 if _is_contract_error(exc):
@@ -507,9 +523,8 @@ def patch(on_incompatible: OnIncompatiblePolicy = "warn") -> CompatibilityReport
                 if not canvas.winfo_exists():
                     return False
 
-                _clear_legacy_tags(canvas, ("border_parts", "scrollbar_parts"))
-
                 state = get_or_create_state(canvas)
+                _clear_legacy_tags(canvas, ("border_parts", "scrollbar_parts"), state=state, group_bit=_TAG_GROUP_SCROLLBAR)
                 state.mode = "scrollbar"
                 state.width = iw
                 state.height = ih
@@ -522,7 +537,7 @@ def patch(on_incompatible: OnIncompatiblePolicy = "warn") -> CompatibilityReport
 
                 created = state.ensure_surface(canvas, orig_itemconfig=orig_itemconfig)
                 if state.scrollbar_color is not None:
-                    state.render_and_blit(canvas, orig_itemconfig=orig_itemconfig)
+                    state.schedule_render(canvas, orig_itemconfig=orig_itemconfig)
                 return created
             except Exception as exc:
                 if _is_contract_error(exc):
@@ -557,12 +572,13 @@ def patch(on_incompatible: OnIncompatiblePolicy = "warn") -> CompatibilityReport
                 if not canvas.winfo_exists():
                     return False
 
+                state = get_or_create_state(canvas)
                 _clear_legacy_tags(
                     canvas,
                     ("border_parts_left", "inner_parts_left", "border_parts_right", "inner_parts_right"),
+                    state=state,
+                    group_bit=_TAG_GROUP_VSPLIT,
                 )
-
-                state = get_or_create_state(canvas)
                 state.mode = "vsplit"
                 state.width = iw
                 state.height = ih
@@ -573,7 +589,7 @@ def patch(on_incompatible: OnIncompatiblePolicy = "warn") -> CompatibilityReport
 
                 created = state.ensure_surface(canvas, orig_itemconfig=orig_itemconfig)
                 if state.left_fg_color is not None or state.right_fg_color is not None:
-                    state.render_and_blit(canvas, orig_itemconfig=orig_itemconfig)
+                    state.schedule_render(canvas, orig_itemconfig=orig_itemconfig)
                 return created
             except Exception as exc:
                 if _is_contract_error(exc):

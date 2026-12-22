@@ -1,0 +1,24 @@
+{
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "ReleaseWithDebInfo",
+      "displayName": "Release with Debug Info (-O3 -g -fno-omit-frame-pointer)",
+      "description": "Optimized C++20 build with full frame pointers and debug symbols for perf/flamegraph profiling.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-profile",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "ReleaseWithDebInfo",
+        "CTK_BOOST_BUILD_PYTHON": "ON",
+        "CTK_BOOST_BUILD_TESTS": "OFF",
+        "CTK_BOOST_ENABLE_SANITIZERS": "OFF"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "ReleaseWithDebInfo",
+      "configurePreset": "ReleaseWithDebInfo"
+    }
+  ]
+}

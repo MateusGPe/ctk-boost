@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 import tkinter as tk
 import weakref
 from typing import Any
@@ -12,6 +13,135 @@ SURFACE_TAG = "ctk_boost_surface"
 
 _named_color_cache: dict[str, str] = {}
 _canvas_states: weakref.WeakKeyDictionary[Any, CanvasRenderState] = weakref.WeakKeyDictionary()
+
+# Capacity rounding & shrink hysteresis (mirrors src/renderer.cpp)
+_SMALL_ALIGN = 32
+_LARGE_ALIGN = 64
+_SMALL_THRESHOLD = 256
+_HUGE_THRESHOLD = 1024
+_SHRINK_HYSTERESIS_FRAMES = 8
+
+# Coalesced after_idle batch flushing (one Tcl after_idle callback per interpreter)
+_coalescing_enabled: bool = True
+_dirty_by_interp: dict[int, set[CanvasRenderState]] = {}
+_scheduled_after: dict[int, tuple[weakref.ref[Any], str]] = {}
+
+# Opt-in lightweight phase profiling hooks
+_profiling_enabled: bool = False
+_prof_photo_realloc_count: int = 0
+_prof_photo_create_ns: int = 0
+_prof_raster_call_ns: int = 0
+_prof_blit_call_ns: int = 0
+_prof_render_calls: int = 0
+_prof_cache_hits: int = 0
+
+
+def _align_up(value: int, alignment: int) -> int:
+    return ((value + alignment - 1) // alignment) * alignment
+
+
+def _calc_photo_capacity(needed: int, current_cap: int) -> int:
+    if needed <= current_cap:
+        return current_cap
+    if needed <= _SMALL_THRESHOLD:
+        return _align_up(needed, _SMALL_ALIGN)
+    if needed > _HUGE_THRESHOLD:
+        return _align_up(needed, _LARGE_ALIGN)
+    return _align_up(needed + needed // 4, _LARGE_ALIGN)
+
+
+def _calc_photo_shrink_capacity(needed: int) -> int:
+    if needed <= _SMALL_THRESHOLD:
+        return _align_up(needed, _SMALL_ALIGN)
+    if needed > _HUGE_THRESHOLD:
+        return _align_up(needed, _LARGE_ALIGN)
+    return _align_up(needed + needed // 4, _LARGE_ALIGN)
+
+
+def _should_shrink_axis(needed: int, current_cap: int) -> bool:
+    return current_cap > _SMALL_THRESHOLD and (needed * 2 + 128) < current_cap
+
+
+def set_coalescing_enabled(enabled: bool) -> None:
+    """Enable or disable after_idle coalescing of redraws across resize/config bursts."""
+    global _coalescing_enabled
+    _coalescing_enabled = bool(enabled)
+    if not _coalescing_enabled:
+        flush_pending()
+
+
+def flush_pending(interp_addr: int | None = None) -> None:
+    """Immediately flush pending coalesced renders for one or all Tk interpreters."""
+    if interp_addr is not None:
+        interp_keys = [interp_addr] if interp_addr in _dirty_by_interp else []
+    else:
+        interp_keys = list(_dirty_by_interp.keys())
+
+    for key in interp_keys:
+        _scheduled_after.pop(key, None)
+        pending = _dirty_by_interp.pop(key, None)
+        if not pending:
+            continue
+        for state in pending:
+            if not state.dirty:
+                continue
+            state.dirty = False
+            canvas = state.canvas_ref()
+            if canvas is None:
+                continue
+            try:
+                if not canvas.winfo_exists():
+                    continue
+                state.render_and_blit(canvas, orig_itemconfig=state.orig_itemconfig)
+            except tk.TclError:
+                continue
+
+
+def set_profiling_enabled(enabled: bool) -> None:
+    """Enable or disable opt-in phase timing hooks inside bridge.py."""
+    global _profiling_enabled
+    _profiling_enabled = bool(enabled)
+
+
+def reset_profile_stats() -> None:
+    """Reset both Python bridge phase counters and native C++20 render stats."""
+    global _prof_photo_realloc_count, _prof_photo_create_ns
+    global _prof_raster_call_ns, _prof_blit_call_ns
+    global _prof_render_calls, _prof_cache_hits
+    _prof_photo_realloc_count = 0
+    _prof_photo_create_ns = 0
+    _prof_raster_call_ns = 0
+    _prof_blit_call_ns = 0
+    _prof_render_calls = 0
+    _prof_cache_hits = 0
+    if hasattr(_ctk_boost, "reset_render_stats"):
+        _ctk_boost.reset_render_stats()
+
+
+def get_profile_stats() -> dict[str, int]:
+    """Return combined Python bridge and native C++20 profiling counters."""
+    stats: dict[str, int] = {
+        "photo_realloc_count": _prof_photo_realloc_count,
+        "photo_create_ns": _prof_photo_create_ns,
+        "py_raster_call_ns": _prof_raster_call_ns,
+        "py_blit_call_ns": _prof_blit_call_ns,
+        "py_render_calls": _prof_render_calls,
+        "py_cache_hits": _prof_cache_hits,
+    }
+    if hasattr(_ctk_boost, "get_render_stats"):
+        native = _ctk_boost.get_render_stats()
+        stats["native_render_count"] = int(native["render_count"])
+        stats["native_realloc_count"] = int(native["realloc_count"])
+        stats["native_total_raster_ns"] = int(native["total_raster_ns"])
+        stats["native_blit_count"] = int(native["blit_count"])
+        stats["native_total_blit_ns"] = int(native["total_blit_ns"])
+    else:
+        stats["native_render_count"] = 0
+        stats["native_realloc_count"] = 0
+        stats["native_total_raster_ns"] = 0
+        stats["native_blit_count"] = 0
+        stats["native_total_blit_ns"] = 0
+    return stats
 
 
 def extract_interp_address(widget_or_tk: Any) -> int:
@@ -79,9 +209,16 @@ class CanvasRenderState:
     __slots__ = (
         "renderer",
         "photo",
-        "photo_size",
+        "photo_name",
+        "photo_cap_size",
+        "photo_shrink_streak",
+        "last_blit_size",
         "image_item_id",
         "interp_addr",
+        "canvas_ref",
+        "orig_itemconfig",
+        "dirty",
+        "legacy_tags_cleared",
         "mode",
         "width",
         "height",
@@ -123,9 +260,16 @@ class CanvasRenderState:
     def __init__(self, canvas: tk.Canvas) -> None:
         self.renderer = _ctk_boost.Renderer()
         self.photo: tk.PhotoImage | None = None
-        self.photo_size: tuple[int, int] = (0, 0)
+        self.photo_name: str = ""
+        self.photo_cap_size: tuple[int, int] = (0, 0)
+        self.photo_shrink_streak: int = 0
+        self.last_blit_size: tuple[int, int] = (0, 0)
         self.image_item_id: int | None = None
         self.interp_addr: int = extract_interp_address(canvas)
+        self.canvas_ref: weakref.ref[tk.Canvas] = weakref.ref(canvas)
+        self.orig_itemconfig: Any = None
+        self.dirty: bool = False
+        self.legacy_tags_cleared: int = 0
 
         self.mode: str = "rect"
         self.width: int = 0
@@ -169,34 +313,91 @@ class CanvasRenderState:
     def ensure_surface(self, canvas: tk.Canvas, orig_itemconfig: Any = None) -> bool:
         """Ensure the PhotoImage and canvas image item exist for the current dimensions.
 
-        Returns True if a new canvas item was created (so caller may trigger recoloring).
+        Uses bucketed capacity with shrink hysteresis to avoid per-resize PhotoImage
+        allocation churn. Returns True if a new canvas item was created (so caller may
+        trigger recoloring).
         """
         created = False
-        if self.photo is None or self.photo_size != (self.width, self.height):
-            self.photo = tk.PhotoImage(master=canvas, width=self.width, height=self.height)
-            self.photo_size = (self.width, self.height)
+        w, h = self.width, self.height
+        cap_w, cap_h = self.photo_cap_size
+        need_new_photo = (self.photo is None or w > cap_w or h > cap_h)
+        new_cap_w, new_cap_h = cap_w, cap_h
+
+        if need_new_photo:
+            new_cap_w = _calc_photo_capacity(w, cap_w) if w > cap_w else cap_w
+            new_cap_h = _calc_photo_capacity(h, cap_h) if h > cap_h else cap_h
+            self.photo_shrink_streak = 0
+        elif _should_shrink_axis(w, cap_w) or _should_shrink_axis(h, cap_h):
+            self.photo_shrink_streak += 1
+            if self.photo_shrink_streak >= _SHRINK_HYSTERESIS_FRAMES:
+                new_cap_w = _calc_photo_shrink_capacity(w) if _should_shrink_axis(w, cap_w) else cap_w
+                new_cap_h = _calc_photo_shrink_capacity(h) if _should_shrink_axis(h, cap_h) else cap_h
+                need_new_photo = (new_cap_w < cap_w or new_cap_h < cap_h)
+                self.photo_shrink_streak = 0
+        else:
+            self.photo_shrink_streak = 0
+
+        if need_new_photo:
+            global _prof_photo_realloc_count, _prof_photo_create_ns
+            t0 = time.perf_counter_ns() if _profiling_enabled else 0
+            self.photo = tk.PhotoImage(master=canvas, width=new_cap_w, height=new_cap_h)
+            self.photo_name = str(self.photo)
+            self.photo_cap_size = (new_cap_w, new_cap_h)
+            self.last_blit_size = (0, 0)
             self.last_key = None
             if self.image_item_id is not None:
                 if orig_itemconfig is not None:
                     orig_itemconfig(canvas, self.image_item_id, image=self.photo)
                 else:
                     canvas.itemconfig(self.image_item_id, image=self.photo)
+            if _profiling_enabled:
+                _prof_photo_realloc_count += 1
+                _prof_photo_create_ns += time.perf_counter_ns() - t0
 
-        if self.image_item_id is None or not canvas.find_withtag(SURFACE_TAG):
-            self.image_item_id = canvas.create_image(
-                0,
-                0,
-                image=self.photo,
-                anchor="nw",
-                tags=(SURFACE_TAG,),
-            )
-            canvas.tag_lower(SURFACE_TAG)
-            created = True
+        if self.image_item_id is None:
+            existing = canvas.find_withtag(SURFACE_TAG)
+            if existing:
+                self.image_item_id = existing[0]
+            else:
+                self.image_item_id = canvas.create_image(
+                    0,
+                    0,
+                    image=self.photo,
+                    anchor="nw",
+                    tags=(SURFACE_TAG,),
+                )
+                canvas.tag_lower(SURFACE_TAG)
+                created = True
 
         return created
 
+    def schedule_render(self, canvas: tk.Canvas, orig_itemconfig: Any = None) -> None:
+        """Schedule a coalesced render on idle, or render immediately if coalescing is off."""
+        if orig_itemconfig is not None:
+            self.orig_itemconfig = orig_itemconfig
+        if not _coalescing_enabled:
+            self.dirty = False
+            self.render_and_blit(canvas, orig_itemconfig=orig_itemconfig)
+            return
+
+        self.dirty = True
+        interp = self.interp_addr
+        bucket = _dirty_by_interp.get(interp)
+        if bucket is None:
+            bucket = set()
+            _dirty_by_interp[interp] = bucket
+        bucket.add(self)
+
+        if interp not in _scheduled_after:
+            def _flush() -> None:
+                flush_pending(interp)
+
+            after_id = canvas.after_idle(_flush)
+            _scheduled_after[interp] = (weakref.ref(canvas), after_id)
+
     def render_and_blit(self, canvas: tk.Canvas, orig_itemconfig: Any = None) -> None:
         """Rasterize the current primitive with Blend2D and blit directly into the PhotoImage."""
+        global _prof_raster_call_ns, _prof_blit_call_ns, _prof_render_calls, _prof_cache_hits
         if self.width <= 0 or self.height <= 0:
             return
 
@@ -204,6 +405,8 @@ class CanvasRenderState:
         unpremult = bg == "transparent" or (
             bg.startswith("#") and len(bg) == 9 and bg.endswith("00")
         )
+
+        t_raster_start = 0
 
         if self.mode == "rect":
             if self.fg_color is None:
@@ -223,8 +426,12 @@ class CanvasRenderState:
                 "rect", self.width, self.height, self.corner_radius, self.border_width, fg, bd, bg, corners_key
             )
             if key == self.last_key and self.image_item_id is not None:
+                if _profiling_enabled:
+                    _prof_cache_hits += 1
                 return
             self.ensure_surface(canvas, orig_itemconfig=orig_itemconfig)
+            if _profiling_enabled:
+                t_raster_start = time.perf_counter_ns()
             self.renderer.render_rounded_rect(
                 width=self.width,
                 height=self.height,
@@ -255,8 +462,12 @@ class CanvasRenderState:
                 self.progress_value_1, self.progress_value_2, vertical, reverse, fg, bd, prog, bg,
             )
             if key == self.last_key and self.image_item_id is not None:
+                if _profiling_enabled:
+                    _prof_cache_hits += 1
                 return
             self.ensure_surface(canvas, orig_itemconfig=orig_itemconfig)
+            if _profiling_enabled:
+                t_raster_start = time.perf_counter_ns()
             self.renderer.render_progress_bar(
                 width=self.width,
                 height=self.height,
@@ -289,8 +500,12 @@ class CanvasRenderState:
                 fg, bd, prog, btn, bg,
             )
             if key == self.last_key and self.image_item_id is not None:
+                if _profiling_enabled:
+                    _prof_cache_hits += 1
                 return
             self.ensure_surface(canvas, orig_itemconfig=orig_itemconfig)
+            if _profiling_enabled:
+                t_raster_start = time.perf_counter_ns()
             self.renderer.render_slider(
                 width=self.width,
                 height=self.height,
@@ -321,8 +536,12 @@ class CanvasRenderState:
                 self.start_value, self.end_value, vertical, sb, bd, bg,
             )
             if key == self.last_key and self.image_item_id is not None:
+                if _profiling_enabled:
+                    _prof_cache_hits += 1
                 return
             self.ensure_surface(canvas, orig_itemconfig=orig_itemconfig)
+            if _profiling_enabled:
+                t_raster_start = time.perf_counter_ns()
             self.renderer.render_scrollbar(
                 width=self.width,
                 height=self.height,
@@ -350,8 +569,12 @@ class CanvasRenderState:
                 self.left_section_width, l_fg, l_bd, r_fg, r_bd, bg,
             )
             if key == self.last_key and self.image_item_id is not None:
+                if _profiling_enabled:
+                    _prof_cache_hits += 1
                 return
             self.ensure_surface(canvas, orig_itemconfig=orig_itemconfig)
+            if _profiling_enabled:
+                t_raster_start = time.perf_counter_ns()
             self.renderer.render_vertical_split_rect(
                 width=self.width,
                 height=self.height,
@@ -369,7 +592,18 @@ class CanvasRenderState:
         else:
             return
 
-        self.renderer.blit_to_photo(self.interp_addr, str(self.photo), 0, 0)
+        # CTkCanvas clips the surface image item to the widget's viewport (w, h),
+        # so skip clearing off-viewport stale strips to avoid redundant Tk_PhotoPutBlock
+        # overhead on shrink snaps (e.g. 4K -> 400x300).
+        if _profiling_enabled:
+            t_after_raster = time.perf_counter_ns()
+            _prof_raster_call_ns += t_after_raster - t_raster_start
+            _prof_render_calls += 1
+            self.renderer.blit_to_photo(self.interp_addr, self.photo_name, 0, 0, 0, 0)
+            _prof_blit_call_ns += time.perf_counter_ns() - t_after_raster
+        else:
+            self.renderer.blit_to_photo(self.interp_addr, self.photo_name, 0, 0, 0, 0)
+        self.last_blit_size = (self.width, self.height)
         self.last_key = key
 
 
@@ -386,4 +620,13 @@ def get_or_create_state(canvas: Any) -> CanvasRenderState:
 
 
 def clear_all_states() -> None:
+    for canvas_ref, after_id in list(_scheduled_after.values()):
+        canvas = canvas_ref()
+        if canvas is not None:
+            try:
+                canvas.after_cancel(after_id)
+            except tk.TclError:
+                pass
+    _scheduled_after.clear()
+    _dirty_by_interp.clear()
     _canvas_states.clear()

@@ -177,3 +177,44 @@ def test_new_widgets_render_with_patch(clean_patch, ctk_root):
 
     for w in (pb, sl, sb, opt, cb):
         w.destroy()
+
+
+def test_photo_reuse_and_coalesced_redraw(clean_patch, ctk_root):
+    from ctk_boost import bridge
+
+    ctk_boost = clean_patch
+    ctk_boost.patch()
+    bridge.set_profiling_enabled(True)
+    bridge.reset_profile_stats()
+
+    frame = ctk.CTkFrame(
+        ctk_root,
+        width=400,
+        height=300,
+        corner_radius=12,
+        border_width=2,
+        fg_color="#1f6aa5",
+        border_color="#ffffff",
+    )
+    frame.pack()
+    ctk_root.update_idletasks()
+
+    st = bridge.get_state(frame._canvas)
+    assert st is not None
+    initial_photo = st.photo
+    initial_stats = bridge.get_profile_stats()
+    assert initial_stats["photo_realloc_count"] == 1
+
+    # Multiple rapid size/color mutations before idle should reuse PhotoImage and coalesce renders
+    bridge.reset_profile_stats()
+    for i in range(10):
+        frame.configure(width=400 + i, height=300 + i, fg_color="#228833" if i % 2 else "#336699")
+    ctk_root.update_idletasks()
+
+    after_stats = bridge.get_profile_stats()
+    assert st.photo is initial_photo
+    assert after_stats["photo_realloc_count"] == 0
+    assert after_stats["py_render_calls"] == 1
+
+    frame.destroy()
+    bridge.set_profiling_enabled(False)

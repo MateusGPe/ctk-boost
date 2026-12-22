@@ -1,13 +1,58 @@
 #include "ctk_boost/renderer.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 
 namespace ctk_boost {
 
 namespace {
 
+std::atomic<uint64_t> g_render_count{0};
+std::atomic<uint64_t> g_realloc_count{0};
+std::atomic<uint64_t> g_total_raster_ns{0};
+std::atomic<uint64_t> g_blit_count{0};
+std::atomic<uint64_t> g_total_blit_ns{0};
+
 constexpr double kKappa = 0.5522847498307936; // 4*(sqrt(2)-1)/3
+constexpr int kSmallAlign = 32;
+constexpr int kLargeAlign = 64;
+constexpr int kSmallThreshold = 256;
+constexpr int kHugeThreshold = 1024;
+constexpr int kShrinkHysteresisFrames = 8;
+
+inline int align_up(int value, int alignment) noexcept {
+    return ((value + alignment - 1) / alignment) * alignment;
+}
+
+inline int calc_target_capacity(int needed, int current_cap) noexcept {
+    if (needed <= current_cap) {
+        return current_cap;
+    }
+    if (needed <= kSmallThreshold) {
+        return align_up(needed, kSmallAlign);
+    }
+    if (needed > kHugeThreshold) {
+        // Avoid +25% memory bloat on 2K/4K surfaces while staying 64px-aligned
+        return align_up(needed, kLargeAlign);
+    }
+    const int grown = needed + needed / 4;
+    return align_up(grown, kLargeAlign);
+}
+
+inline int calc_shrink_capacity(int needed) noexcept {
+    if (needed <= kSmallThreshold) {
+        return align_up(needed, kSmallAlign);
+    }
+    if (needed > kHugeThreshold) {
+        return align_up(needed, kLargeAlign);
+    }
+    return align_up(needed + needed / 4, kLargeAlign);
+}
+
+inline bool should_shrink_axis(int needed, int current_cap) noexcept {
+    return current_cap > kSmallThreshold && needed * 2 + 128 < current_cap;
+}
 
 CornerRadii clamp_radii(CornerRadii r, double w, double h) noexcept {
     const double max_r = std::max(0.0, std::min(w, h) * 0.5);
@@ -137,40 +182,94 @@ Renderer::~Renderer() {
     ctx_.end();
 }
 
+GlobalRenderStats Renderer::get_global_stats() noexcept {
+    return GlobalRenderStats{
+        g_render_count.load(std::memory_order_relaxed),
+        g_realloc_count.load(std::memory_order_relaxed),
+        g_total_raster_ns.load(std::memory_order_relaxed),
+        g_blit_count.load(std::memory_order_relaxed),
+        g_total_blit_ns.load(std::memory_order_relaxed),
+    };
+}
+
+void Renderer::reset_global_stats() noexcept {
+    g_render_count.store(0, std::memory_order_relaxed);
+    g_realloc_count.store(0, std::memory_order_relaxed);
+    g_total_raster_ns.store(0, std::memory_order_relaxed);
+    g_blit_count.store(0, std::memory_order_relaxed);
+    g_total_blit_ns.store(0, std::memory_order_relaxed);
+}
+
+void Renderer::record_blit_ns(uint64_t ns) noexcept {
+    g_blit_count.fetch_add(1, std::memory_order_relaxed);
+    g_total_blit_ns.fetch_add(ns, std::memory_order_relaxed);
+}
+
 bool Renderer::prepare_surface(int width, int height, const Color& bg_color) {
     if (width <= 0 || height <= 0) {
         return false;
     }
 
-    // Reuse BLImage / BLContext when dimensions match to avoid per-frame allocations
-    if (width != width_ || height != height_ || !pixel_data_) {
+    render_start_ = std::chrono::steady_clock::now();
+
+    // Reuse BLImage / BLContext via bucketed backing capacity with shrink hysteresis
+    bool need_realloc = (!pixel_data_ || width > cap_width_ || height > cap_height_);
+    int new_cap_w = cap_width_;
+    int new_cap_h = cap_height_;
+
+    if (need_realloc) {
+        new_cap_w = (width > cap_width_) ? calc_target_capacity(width, cap_width_) : cap_width_;
+        new_cap_h = (height > cap_height_) ? calc_target_capacity(height, cap_height_) : cap_height_;
+        shrink_streak_ = 0;
+    } else if (should_shrink_axis(width, cap_width_) || should_shrink_axis(height, cap_height_)) {
+        ++shrink_streak_;
+        if (shrink_streak_ >= kShrinkHysteresisFrames) {
+            new_cap_w = should_shrink_axis(width, cap_width_) ? calc_shrink_capacity(width) : cap_width_;
+            new_cap_h = should_shrink_axis(height, cap_height_) ? calc_shrink_capacity(height) : cap_height_;
+            need_realloc = (new_cap_w < cap_width_ || new_cap_h < cap_height_);
+            shrink_streak_ = 0;
+        }
+    } else {
+        shrink_streak_ = 0;
+    }
+
+    if (need_realloc) {
         ctx_.end();
-        if (image_.create(width, height, BL_FORMAT_PRGB32) != BL_SUCCESS) {
+        if (image_.create(new_cap_w, new_cap_h, BL_FORMAT_PRGB32) != BL_SUCCESS) {
             pixel_data_ = nullptr;
             width_ = 0;
             height_ = 0;
+            cap_width_ = 0;
+            cap_height_ = 0;
             stride_ = 0;
             return false;
         }
+        ++realloc_count_;
+        g_realloc_count.fetch_add(1, std::memory_order_relaxed);
         if (ctx_.begin(image_) != BL_SUCCESS) {
             pixel_data_ = nullptr;
             width_ = 0;
             height_ = 0;
+            cap_width_ = 0;
+            cap_height_ = 0;
             stride_ = 0;
             return false;
         }
         BLImageData img_data{};
         image_.get_data(&img_data);
         pixel_data_ = static_cast<uint8_t*>(img_data.pixel_data);
-        width_ = width;
-        height_ = height;
+        cap_width_ = new_cap_w;
+        cap_height_ = new_cap_h;
         stride_ = static_cast<int>(img_data.stride);
     }
 
-    // Clear with background color using SRC_COPY so transparent bg resets alpha cleanly
+    width_ = width;
+    height_ = height;
+
+    // Clear only the logical region using SRC_COPY so transparent bg resets alpha cleanly
     ctx_.set_comp_op(BL_COMP_OP_SRC_COPY);
     ctx_.set_fill_style(bg_color.to_bl_rgba32());
-    ctx_.fill_all();
+    ctx_.fill_rect(0.0, 0.0, static_cast<double>(width_), static_cast<double>(height_));
     ctx_.set_comp_op(BL_COMP_OP_SRC_OVER);
     ctx_.set_fill_rule(BL_FILL_RULE_NON_ZERO);
     return true;
@@ -181,6 +280,15 @@ void Renderer::finish_surface(bool unpremultiply_alpha) {
     if (unpremultiply_alpha) {
         unpremultiply_buffer(pixel_data_, width_, height_, stride_);
     }
+    const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now() - render_start_
+    ).count();
+    const uint64_t ns = elapsed > 0 ? static_cast<uint64_t>(elapsed) : 0;
+    last_raster_ns_ = ns;
+    total_raster_ns_ += ns;
+    ++render_count_;
+    g_render_count.fetch_add(1, std::memory_order_relaxed);
+    g_total_raster_ns.fetch_add(ns, std::memory_order_relaxed);
 }
 
 bool Renderer::render_rounded_rect(const RoundedRectParams& params) {

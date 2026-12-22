@@ -8,11 +8,14 @@
 #include <nanobind/stl/tuple.h>
 
 #include <Python.h>
+#include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <mutex>
 #include <stdexcept>
 #include <string>
 #include <tuple>
+#include <vector>
 
 namespace nb = nanobind;
 using namespace nb::literals;
@@ -48,12 +51,52 @@ void ensure_tk_stubs(Tcl_Interp* interp) {
     }
 }
 
+void clear_photo_strip(
+    Tcl_Interp* interp,
+    Tk_PhotoHandle photo_handle,
+    int x,
+    int y,
+    int w,
+    int h
+) {
+    if (w <= 0 || h <= 0) {
+        return;
+    }
+    static thread_local std::vector<unsigned char> zero_row;
+    const size_t needed_bytes = static_cast<size_t>(w) * 4;
+    if (zero_row.size() < needed_bytes) {
+        zero_row.assign(needed_bytes, 0);
+    }
+    Tk_PhotoImageBlock clear_block{};
+    clear_block.pixelPtr = zero_row.data();
+    clear_block.width = w;
+    clear_block.height = 1;
+    clear_block.pitch = 0; // repeat zeroed row across all h rows
+    clear_block.pixelSize = 4;
+    clear_block.offset[0] = 2;
+    clear_block.offset[1] = 1;
+    clear_block.offset[2] = 0;
+    clear_block.offset[3] = 3;
+    Tk_PhotoPutBlock(
+        interp,
+        photo_handle,
+        &clear_block,
+        x,
+        y,
+        w,
+        h,
+        TK_PHOTO_COMPOSITE_SET
+    );
+}
+
 void blit_to_photo_impl(
     const Renderer& renderer,
     uintptr_t interp_addr,
     const std::string& photo_name,
     int dst_x,
-    int dst_y
+    int dst_y,
+    int clear_prev_w,
+    int clear_prev_h
 ) {
     if (interp_addr == 0) {
         throw nb::value_error("Invalid NULL Tcl_Interp address (0)");
@@ -82,6 +125,7 @@ void blit_to_photo_impl(
     block.offset[2] = 0; // B
     block.offset[3] = 3; // A
 
+    const auto blit_start = std::chrono::steady_clock::now();
     Tk_PhotoPutBlock(
         interp,
         photo_handle,
@@ -92,6 +136,25 @@ void blit_to_photo_impl(
         block.height,
         TK_PHOTO_COMPOSITE_SET
     );
+
+    if (clear_prev_w > block.width || clear_prev_h > block.height) {
+        int photo_w = 0;
+        int photo_h = 0;
+        Tk_PhotoGetSize(photo_handle, &photo_w, &photo_h);
+        const int max_w = std::max(0, std::min(clear_prev_w, photo_w - dst_x));
+        const int max_h = std::max(0, std::min(clear_prev_h, photo_h - dst_y));
+        if (max_w > block.width) {
+            clear_photo_strip(interp, photo_handle, dst_x + block.width, dst_y, max_w - block.width, max_h);
+        }
+        if (max_h > block.height) {
+            clear_photo_strip(interp, photo_handle, dst_x, dst_y + block.height, std::min(block.width, max_w), max_h - block.height);
+        }
+    }
+
+    const auto blit_elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now() - blit_start
+    ).count();
+    Renderer::record_blit_ns(blit_elapsed > 0 ? static_cast<uint64_t>(blit_elapsed) : 0);
 }
 
 bool render_with_radii(
@@ -154,11 +217,38 @@ NB_MODULE(_ctk_boost, m) {
         "Parse a hex, rgb()/rgba(), or 'transparent' color string into (r, g, b, a)."
     );
 
+    m.def(
+        "get_render_stats",
+        []() {
+            const auto stats = Renderer::get_global_stats();
+            nb::dict d;
+            d["render_count"] = stats.render_count;
+            d["realloc_count"] = stats.realloc_count;
+            d["total_raster_ns"] = stats.total_raster_ns;
+            d["blit_count"] = stats.blit_count;
+            d["total_blit_ns"] = stats.total_blit_ns;
+            return d;
+        },
+        "Return cumulative native C++20 raster/blit/reallocation counters."
+    );
+    m.def(
+        "reset_render_stats",
+        &Renderer::reset_global_stats,
+        "Reset cumulative native C++20 raster/blit/reallocation counters."
+    );
+
     nb::class_<Renderer>(m, "Renderer")
         .def(nb::init<>())
         .def_prop_ro("width", &Renderer::width)
         .def_prop_ro("height", &Renderer::height)
+        .def_prop_ro("cap_width", &Renderer::cap_width)
+        .def_prop_ro("cap_height", &Renderer::cap_height)
         .def_prop_ro("stride", &Renderer::stride)
+        .def_prop_ro("render_count", &Renderer::render_count)
+        .def_prop_ro("realloc_count", &Renderer::realloc_count)
+        .def_prop_ro("last_raster_ns", &Renderer::last_raster_ns)
+        .def_prop_ro("total_raster_ns", &Renderer::total_raster_ns)
+        .def("reset_stats", &Renderer::reset_stats)
         .def(
             "render_rounded_rect",
             [](Renderer& self,
@@ -441,6 +531,8 @@ NB_MODULE(_ctk_boost, m) {
             "photo_name"_a,
             "dst_x"_a = 0,
             "dst_y"_a = 0,
+            "clear_prev_w"_a = 0,
+            "clear_prev_h"_a = 0,
             "Blit the rendered pixel buffer directly into a Tkinter PhotoImage via Tk_PhotoPutBlock."
         );
 }

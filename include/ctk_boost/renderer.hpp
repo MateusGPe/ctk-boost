@@ -2,6 +2,7 @@
 
 #include "ctk_boost/color.hpp"
 #include <blend2d.h>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 
@@ -100,6 +101,14 @@ struct VerticalSplitRectParams {
     bool unpremultiply_alpha = false;
 };
 
+struct GlobalRenderStats {
+    uint64_t render_count = 0;
+    uint64_t realloc_count = 0;
+    uint64_t total_raster_ns = 0;
+    uint64_t blit_count = 0;
+    uint64_t total_blit_ns = 0;
+};
+
 class Renderer {
 public:
     Renderer() = default;
@@ -119,12 +128,29 @@ public:
     const uint8_t* data() const noexcept { return pixel_data_; }
     int width() const noexcept { return width_; }
     int height() const noexcept { return height_; }
+    int cap_width() const noexcept { return cap_width_; }
+    int cap_height() const noexcept { return cap_height_; }
     int stride() const noexcept { return stride_; }
     size_t byte_size() const noexcept {
         return (stride_ > 0 && height_ > 0)
             ? static_cast<size_t>(stride_) * static_cast<size_t>(height_)
             : 0;
     }
+
+    uint64_t render_count() const noexcept { return render_count_; }
+    uint64_t realloc_count() const noexcept { return realloc_count_; }
+    uint64_t last_raster_ns() const noexcept { return last_raster_ns_; }
+    uint64_t total_raster_ns() const noexcept { return total_raster_ns_; }
+    void reset_stats() noexcept {
+        render_count_ = 0;
+        realloc_count_ = 0;
+        last_raster_ns_ = 0;
+        total_raster_ns_ = 0;
+    }
+
+    static GlobalRenderStats get_global_stats() noexcept;
+    static void reset_global_stats() noexcept;
+    static void record_blit_ns(uint64_t ns) noexcept;
 
 private:
     bool prepare_surface(int width, int height, const Color& bg_color);
@@ -136,7 +162,15 @@ private:
     uint8_t* pixel_data_ = nullptr;
     int width_ = 0;
     int height_ = 0;
+    int cap_width_ = 0;
+    int cap_height_ = 0;
+    int shrink_streak_ = 0;
     int stride_ = 0;
+    std::chrono::steady_clock::time_point render_start_{};
+    uint64_t render_count_ = 0;
+    uint64_t realloc_count_ = 0;
+    uint64_t last_raster_ns_ = 0;
+    uint64_t total_raster_ns_ = 0;
 };
 
 } // namespace ctk_boost

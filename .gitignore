@@ -283,3 +283,4 @@ $RECYCLE.BIN/
 *.lnk
 .directory
 .Trash-*
+benchmarks/results/

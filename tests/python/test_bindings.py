@@ -214,3 +214,24 @@ def test_render_new_primitives():
     mv = r.buffer()
     assert _read_bgra(mv, r.stride, 60, 20) == (0x1E, 0x64, 0xC8, 255)
     assert _read_bgra(mv, r.stride, 140, 20) == (0xC8, 0x50, 0x1E, 255)
+
+
+def test_capacity_properties_and_stale_strip_clear(tk_root):
+    from ctk_boost import _ctk_boost
+
+    photo = tk.PhotoImage(master=tk_root, width=128, height=128)
+    r = _ctk_boost.Renderer()
+    interp_addr = int(tk_root.tk.interpaddr())
+
+    assert r.render_rounded_rect(100, 80, 0.0, 0.0, "#ff0000", "#000000", "#000000")
+    assert r.cap_width >= 100
+    assert r.cap_height >= 80
+    r.blit_to_photo(interp_addr, str(photo), 0, 0, 0, 0)
+    assert tuple(int(c) for c in photo.get(95, 75)) == (255, 0, 0)
+
+    # Shrink inside same photo and clear stale strip [50..100, 0..80] & [0..50, 40..80]
+    assert r.render_rounded_rect(50, 40, 0.0, 0.0, "#00ff00", "#000000", "#000000")
+    r.blit_to_photo(interp_addr, str(photo), 0, 0, 100, 80)
+    assert tuple(int(c) for c in photo.get(25, 20)) == (0, 255, 0)
+    assert photo.transparency_get(95, 75) is True
+    assert photo.transparency_get(25, 60) is True

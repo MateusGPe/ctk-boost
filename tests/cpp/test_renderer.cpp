@@ -349,4 +349,47 @@ TEST(RendererTest, RendersVerticalSplitRect) {
     EXPECT_EQ(pixel_at(renderer, 159, 39), p.bg_color);
 }
 
+TEST(RendererTest, CapacityReuseAndShrinkHysteresis) {
+    Renderer renderer;
+    RoundedRectParams p;
+    p.width = 800;
+    p.height = 600;
+    p.fill_color = Color{40, 120, 200, 255};
+    p.bg_color = Color{0, 0, 0, 255};
+
+    ASSERT_TRUE(renderer.render_rounded_rect(p));
+    EXPECT_EQ(renderer.realloc_count(), 1u);
+    const int initial_cap_w = renderer.cap_width();
+    const int initial_cap_h = renderer.cap_height();
+    EXPECT_GT(initial_cap_w, p.width);
+    EXPECT_GT(initial_cap_h, p.height);
+
+    // Micro-jitter +1px increments within capacity should not reallocate
+    for (int i = 1; i <= 50; ++i) {
+        p.width = 800 + i;
+        p.height = 600 + i;
+        ASSERT_TRUE(renderer.render_rounded_rect(p));
+    }
+    EXPECT_EQ(renderer.realloc_count(), 1u);
+    EXPECT_EQ(renderer.width(), 850);
+    EXPECT_EQ(renderer.height(), 650);
+    EXPECT_EQ(renderer.byte_size(), static_cast<size_t>(renderer.stride()) * 650u);
+
+    // Brief small frame should NOT shrink immediately (hysteresis)
+    p.width = 200;
+    p.height = 150;
+    ASSERT_TRUE(renderer.render_rounded_rect(p));
+    EXPECT_EQ(renderer.realloc_count(), 1u);
+    EXPECT_EQ(renderer.cap_width(), initial_cap_w);
+
+    // Sustained small frames should eventually shrink backing buffer
+    for (int i = 0; i < 8; ++i) {
+        ASSERT_TRUE(renderer.render_rounded_rect(p));
+    }
+    EXPECT_EQ(renderer.realloc_count(), 2u);
+    EXPECT_LT(renderer.cap_width(), initial_cap_w);
+    EXPECT_LT(renderer.cap_height(), initial_cap_h);
+    EXPECT_EQ(pixel_at(renderer, 100, 75), p.fill_color);
+}
+
 } // namespace
