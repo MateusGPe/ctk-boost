@@ -1,0 +1,183 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "include/**"
+      - "python/**"
+      - "tests/**"
+      - "cmake/**"
+      - "CMakeLists.txt"
+      - "pyproject.toml"
+      - ".github/workflows/ci.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "include/**"
+      - "python/**"
+      - "tests/**"
+      - "cmake/**"
+      - "CMakeLists.txt"
+      - "pyproject.toml"
+      - ".github/workflows/ci.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build & Test (${{ matrix.target.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - name: ubuntu
+            os: ubuntu-latest
+            build_type: RelWithDebInfo
+          - name: windows
+            os: windows-latest
+            build_type: Release
+    runs-on: ${{ matrix.target.os }}
+
+    env:
+      CPM_SOURCE_CACHE: ${{ github.workspace }}/.cpm-cache
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install system dependencies (Ubuntu)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            tk-dev \
+            tcl-dev \
+            python3-tk \
+            xvfb
+
+      - name: Install Python test dependencies
+        run: python -m pip install --upgrade pip "customtkinter>=5.0.0" "pytest>=7.0.0" "Pillow>=9.0.0"
+
+      - name: Cache CPM dependencies
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.CPM_SOURCE_CACHE }}
+          key: cpm-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'cmake/CPM.cmake') }}
+          restore-keys: |
+            cpm-${{ runner.os }}-
+
+      - name: Configure (${{ matrix.target.name }})
+        run: >-
+          cmake -B build
+          -DCMAKE_BUILD_TYPE=${{ matrix.target.build_type }}
+          -DCTK_BOOST_BUILD_PYTHON=ON
+          -DCTK_BOOST_BUILD_TESTS=ON
+          -DCTK_BOOST_BUILD_FUZZ=OFF
+          -DCTK_BOOST_ENABLE_SANITIZERS=OFF
+
+      - name: Build (${{ matrix.target.name }})
+        run: cmake --build build --config ${{ matrix.target.build_type }} --parallel 2
+
+      - name: Install Python extension (${{ matrix.target.name }})
+        run: cmake --install build --config ${{ matrix.target.build_type }} --prefix python
+
+      - name: Run C++ tests (${{ matrix.target.name }})
+        run: ctest --test-dir build -C ${{ matrix.target.build_type }} --output-on-failure --parallel 2
+
+      - name: Run Python tests (Ubuntu)
+        if: runner.os == 'Linux'
+        env:
+          PYTHONPATH: ${{ github.workspace }}/python
+        run: xvfb-run -a python -m pytest tests/python
+
+      - name: Run Python tests (Windows)
+        if: runner.os == 'Windows'
+        env:
+          PYTHONPATH: ${{ github.workspace }}/python
+        run: python -m pytest tests/python
+
+  sanitizers:
+    name: Sanitizers (asan-ubsan)
+    runs-on: ubuntu-latest
+
+    env:
+      CPM_SOURCE_CACHE: ${{ github.workspace }}/.cpm-cache
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache CPM dependencies
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.CPM_SOURCE_CACHE }}
+          key: cpm-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'cmake/CPM.cmake') }}
+          restore-keys: |
+            cpm-${{ runner.os }}-
+
+      - name: Configure (asan-ubsan)
+        run: >-
+          cmake -B build-san
+          -DCMAKE_BUILD_TYPE=Debug
+          -DCTK_BOOST_BUILD_PYTHON=OFF
+          -DCTK_BOOST_BUILD_TESTS=ON
+          -DCTK_BOOST_BUILD_FUZZ=OFF
+          -DCTK_BOOST_ENABLE_SANITIZERS=ON
+
+      - name: Build (asan-ubsan)
+        run: cmake --build build-san --parallel 2
+
+      - name: Test (asan-ubsan)
+        run: ctest --test-dir build-san --output-on-failure --parallel 2
+
+  libfuzzer-smoke:
+    name: libFuzzer Smoke (Clang)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+
+    env:
+      CPM_SOURCE_CACHE: ${{ github.workspace }}/.cpm-cache
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache CPM dependencies
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.CPM_SOURCE_CACHE }}
+          key: cpm-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'cmake/CPM.cmake') }}
+          restore-keys: |
+            cpm-${{ runner.os }}-
+
+      - name: Configure libFuzzer
+        env:
+          CC: clang
+          CXX: clang++
+        run: >-
+          cmake -B build-fuzz
+          -DCMAKE_BUILD_TYPE=Debug
+          -DCTK_BOOST_BUILD_PYTHON=OFF
+          -DCTK_BOOST_BUILD_TESTS=OFF
+          -DCTK_BOOST_BUILD_FUZZ=ON
+          -DCTK_BOOST_ENABLE_SANITIZERS=OFF
+
+      - name: Build libFuzzer target
+        run: cmake --build build-fuzz --target ctk_boost_fuzz --parallel 2
+
+      - name: Run 15s smoke fuzzing
+        run: |
+          set -euo pipefail
+          mkdir -p build-fuzz/corpus
+          ./build-fuzz/ctk_boost_fuzz build-fuzz/corpus tests/fuzz/corpus -max_total_time=15 -print_final_stats=1

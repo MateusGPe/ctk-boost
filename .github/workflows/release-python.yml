@@ -1,0 +1,129 @@
+name: Publish Python Package
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_target:
+        description: "Publish target (requires ENABLE_PYPI_PUBLISH=true repository variable)"
+        type: choice
+        default: none
+        options:
+          - none
+          - testpypi
+          - pypi
+
+concurrency:
+  group: python-package-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build_sdist:
+    name: Build source distribution
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Build sdist
+        run: uv build --sdist --out-dir dist .
+
+      - name: Check distribution metadata with twine
+        run: uv run --no-project --with twine -- twine check dist/*
+
+      - name: Upload sdist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ctk-boost-sdist
+          path: dist/*.tar.gz
+
+  build_wheels:
+    name: Build wheels (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-24.04
+          - ubuntu-24.04-arm
+          - macos-15
+          - macos-15-intel
+          - windows-latest
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and test wheels with cibuildwheel
+        uses: pypa/cibuildwheel@v4.3.5
+        env:
+          CIBW_BUILD_VERBOSITY: 1
+          CMAKE_BUILD_PARALLEL_LEVEL: 2
+          CIBW_ENVIRONMENT_PASS_LINUX: CMAKE_BUILD_PARALLEL_LEVEL
+
+      - name: Upload wheel artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ctk-boost-wheels-${{ matrix.os }}
+          path: wheelhouse/*.whl
+
+  # Ready for PyPI Trusted Publishing (OIDC):
+  # 1. Configure Trusted Publishing on test.pypi.org / pypi.org for MateusGPe/ctk-boost (workflow: release-python.yml)
+  #    for project: ctk-boost.
+  # 2. Set repository variable ENABLE_PYPI_PUBLISH=true in GitHub Settings -> Secrets and variables -> Actions -> Variables.
+  publish_testpypi:
+    needs: [build_sdist, build_wheels]
+    if: >-
+      vars.ENABLE_PYPI_PUBLISH == 'true' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.event.inputs.publish_target == 'testpypi'
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/project/ctk-boost
+    permissions:
+      id-token: write
+
+    steps:
+      - name: Download all artifacts for ctk-boost
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ctk-boost-*
+          path: dist
+          merge-multiple: true
+
+      - name: Publish ctk-boost to TestPyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+
+  publish_pypi:
+    needs: [build_sdist, build_wheels]
+    if: >-
+      vars.ENABLE_PYPI_PUBLISH == 'true' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.event.inputs.publish_target == 'pypi'
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/ctk-boost
+    permissions:
+      id-token: write
+
+    steps:
+      - name: Download all artifacts for ctk-boost
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ctk-boost-*
+          path: dist
+          merge-multiple: true
+
+      - name: Publish ctk-boost to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1

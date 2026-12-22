@@ -32,3 +32,26 @@ CTK_BOOST_BUILD_TESTS = "OFF"
 testpaths = ["tests/python"]
 python_files = ["test_*.py"]
 addopts = "-v --strict-markers"
+
+[tool.cibuildwheel]
+build = "cp310-* cp311-* cp312-* cp313-* cp314-*"
+skip = "*-musllinux_* *-win32 *_i686 pp*"
+build-verbosity = 1
+
+[tool.cibuildwheel.linux]
+archs = ["auto"]
+before-all = "yum install -y tcl-devel tk-devel || (apt-get update && apt-get install -y tcl-dev tk-dev)"
+environment = { CPM_SOURCE_CACHE = "/tmp/cpm-cache" }
+
+[tool.cibuildwheel.macos]
+archs = ["auto"]
+before-all = "brew install tcl-tk"
+environment = { CPM_SOURCE_CACHE = "/tmp/cpm-cache" }
+
+[[tool.cibuildwheel.overrides]]
+select = "*-macosx_x86_64"
+environment = { CPM_SOURCE_CACHE = "/tmp/cpm-cache", MACOSX_DEPLOYMENT_TARGET = "10.15" }
+
+[tool.cibuildwheel.windows]
+archs = ["AMD64"]
+environment = { CPM_SOURCE_CACHE = "C:/cpm-cache" }
