@@ -5,11 +5,25 @@ from __future__ import annotations
 import atexit
 import math
 import time
-import tkinter as tk
 import weakref
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from . import _ctk_boost
+
+if TYPE_CHECKING:
+    import tkinter as tk
+
+_tk_module: Any = None
+
+
+def _get_tk() -> Any:
+    """Lazily import tkinter so importing ctk_boost works without Tk installed."""
+    global _tk_module
+    if _tk_module is None:
+        import tkinter as tk_mod
+
+        _tk_module = tk_mod
+    return _tk_module
 
 SURFACE_TAG = "ctk_boost_surface"
 
@@ -134,7 +148,7 @@ def _get_corner_photo(
 
     t0 = time.perf_counter_ns() if _profiling_enabled else 0
     master = canvas.winfo_toplevel()
-    photo = tk.PhotoImage(master=master, width=csize, height=csize)
+    photo = _get_tk().PhotoImage(master=master, width=csize, height=csize)
     if _profiling_enabled:
         t1 = time.perf_counter_ns()
         _prof_photo_realloc_count += 1
@@ -196,7 +210,7 @@ def flush_pending(interp_addr: int | None = None) -> None:
                 if not canvas.winfo_exists():
                     continue
                 state.render_and_blit(canvas, orig_itemconfig=state.orig_itemconfig)
-            except tk.TclError:
+            except _get_tk().TclError:
                 continue
 
 
@@ -302,7 +316,7 @@ def resolve_color(canvas: tk.Canvas, color: Any, fallback: str = "#00000000") ->
         hex_str = f"#{r16 >> 8:02x}{g16 >> 8:02x}{b16 >> 8:02x}"
         _named_color_cache[color_str] = hex_str
         return hex_str
-    except tk.TclError:
+    except _get_tk().TclError:
         return fallback
 
 
@@ -637,7 +651,7 @@ class CanvasRenderState:
         if need_new_photo:
             global _prof_photo_realloc_count, _prof_photo_create_ns
             t0 = time.perf_counter_ns() if _profiling_enabled else 0
-            self.photo = tk.PhotoImage(master=canvas, width=new_cap_w, height=new_cap_h)
+            self.photo = _get_tk().PhotoImage(master=canvas, width=new_cap_w, height=new_cap_h)
             self.photo_name = str(self.photo)
             self.photo_cap_size = (new_cap_w, new_cap_h)
             self.last_blit_size = (0, 0)
