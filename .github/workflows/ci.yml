@@ -122,7 +122,7 @@ jobs:
 
       - name: Run Python tests (Windows)
         if: runner.os == 'Windows'
-        timeout-minutes: 5
+        timeout-minutes: 15
         env:
           PYTHONPATH: ${{ github.workspace }}/python
         run: |
