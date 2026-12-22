@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <blend2d.h>
 #include <charconv>
 #include <cmath>
 #include <cstdint>
@@ -106,7 +105,6 @@ struct Color {
 
     constexpr bool operator==(const Color&) const noexcept = default;
 
-    BLRgba32 to_bl_rgba32() const noexcept { return BLRgba32(r, g, b, a); }
 
     static std::optional<Color> try_parse(std::string_view sv) noexcept {
         sv = detail::trim_view(sv);

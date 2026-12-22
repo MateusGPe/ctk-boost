@@ -1,10 +1,10 @@
 #pragma once
 
 #include "ctk_boost/color.hpp"
-#include <blend2d.h>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace ctk_boost {
 
@@ -120,10 +120,26 @@ public:
     Renderer& operator=(Renderer&&) = delete;
 
     bool render_rounded_rect(const RoundedRectParams& params);
+    bool render_rounded_rect_corner(
+        int size,
+        int corner_index, // 0=TL, 1=TR, 2=BR, 3=BL
+        double radius,
+        double border_width,
+        const Color& fill_color,
+        const Color& border_color,
+        const Color& bg_color,
+        double scale = 1.0,
+        bool unpremultiply_alpha = false
+    );
     bool render_progress_bar(const ProgressBarParams& params);
     bool render_slider(const SliderParams& params);
     bool render_scrollbar(const ScrollbarParams& params);
     bool render_vertical_split_rect(const VerticalSplitRectParams& params);
+
+    void set_logical_size(int width, int height) noexcept {
+        width_ = width;
+        height_ = height;
+    }
 
     const uint8_t* data() const noexcept { return pixel_data_; }
     int width() const noexcept { return width_; }
@@ -156,9 +172,7 @@ private:
     bool prepare_surface(int width, int height, const Color& bg_color);
     void finish_surface(bool unpremultiply_alpha);
 
-    BLImage image_;
-    BLContext ctx_;
-    BLPath path_;
+    std::vector<uint8_t> buffer_;
     uint8_t* pixel_data_ = nullptr;
     int width_ = 0;
     int height_ = 0;

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import warnings
+import weakref
 from typing import Any, Literal
 
 from .bridge import clear_all_states, get_or_create_state, get_state
@@ -145,6 +146,43 @@ def _capture_bg(canvas: Any, state: Any) -> None:
                 state.bg_color = bg
         except Exception:
             pass
+
+
+def _install_fast_base_configure(widget: Any) -> None:
+    """Replace CTkBaseClass's slow tkinter._substitute <Configure> binding with a raw-Tcl %w %h callback."""
+    wref = weakref.ref(widget)
+
+    def _fast_configure(w_str: str, h_str: str) -> None:
+        self = wref()
+        if self is None:
+            return
+        w = int(w_str)
+        h = int(h_str)
+        rev_w = self._reverse_widget_scaling(w)
+        rev_h = self._reverse_widget_scaling(h)
+        if round(self._current_width) != round(rev_w) or round(self._current_height) != round(rev_h):
+            self._current_width = rev_w
+            self._current_height = rev_h
+            self._draw(no_color_updates=True)
+
+    cmd_name = widget.register(_fast_configure)
+    widget.tk.call("bind", widget._w, "<Configure>", f"{cmd_name} %w %h")
+
+
+def _install_fast_toplevel_configure(widget: Any) -> None:
+    """Replace CTk/CTkToplevel's <Configure> binding, filtering bubbled child events in Tcl."""
+    wref = weakref.ref(widget)
+    widget_path = widget._w
+
+    def _fast_toplevel_configure() -> None:
+        self = wref()
+        if self is None:
+            return
+        self._update_dimensions_event(None)
+
+    cmd_name = widget.register(_fast_toplevel_configure)
+    escaped_path = widget_path.replace("\\", "\\\\").replace('"', '\\"')
+    widget.tk.call("bind", widget_path, "<Configure>", f'if {{"%W" eq "{escaped_path}"}} {{{cmd_name}}}')
 
 
 def _is_contract_error(exc: Exception) -> bool:
@@ -350,9 +388,6 @@ def patch(on_incompatible: OnIncompatiblePolicy = "warn") -> CompatibilityReport
                         self, width, height, corner_radius, border_width, overwrite_preferred_drawing_method
                     )
                 canvas = self._canvas
-                if not canvas.winfo_exists():
-                    return False
-
                 state = get_or_create_state(canvas)
                 _clear_legacy_tags(canvas, ("border_parts", "inner_parts"), state=state, group_bit=_TAG_GROUP_RECT)
                 state.mode = "rect"
@@ -362,7 +397,9 @@ def patch(on_incompatible: OnIncompatiblePolicy = "warn") -> CompatibilityReport
                 state.border_width = max(0.0, bw)
                 _capture_bg(canvas, state)
 
-                created = state.ensure_surface(canvas, orig_itemconfig=orig_itemconfig)
+                created = not state.surface_initialized
+                if created:
+                    state.surface_initialized = True
                 if state.fg_color is not None:
                     state.schedule_render(canvas, orig_itemconfig=orig_itemconfig)
                 return created
@@ -405,9 +442,6 @@ def patch(on_incompatible: OnIncompatiblePolicy = "warn") -> CompatibilityReport
                         self, width, height, corner_radius, border_width, progress_value_1, progress_value_2, orientation
                     )
                 canvas = self._canvas
-                if not canvas.winfo_exists():
-                    return False
-
                 state = get_or_create_state(canvas)
                 _clear_legacy_tags(canvas, ("border_parts", "inner_parts", "progress_parts"), state=state, group_bit=_TAG_GROUP_PROGRESS)
                 state.mode = "progress"
@@ -420,7 +454,9 @@ def patch(on_incompatible: OnIncompatiblePolicy = "warn") -> CompatibilityReport
                 state.orientation = str(orientation)
                 _capture_bg(canvas, state)
 
-                created = state.ensure_surface(canvas, orig_itemconfig=orig_itemconfig)
+                created = not state.surface_initialized
+                if created:
+                    state.surface_initialized = True
                 if state.fg_color is not None or state.progress_color is not None:
                     state.schedule_render(canvas, orig_itemconfig=orig_itemconfig)
                 return created
@@ -463,9 +499,6 @@ def patch(on_incompatible: OnIncompatiblePolicy = "warn") -> CompatibilityReport
                         self, width, height, corner_radius, border_width, button_length, button_corner_radius, slider_value, orientation
                     )
                 canvas = self._canvas
-                if not canvas.winfo_exists():
-                    return False
-
                 state = get_or_create_state(canvas)
                 _clear_legacy_tags(canvas, ("border_parts", "inner_parts", "progress_parts", "slider_parts"), state=state, group_bit=_TAG_GROUP_SLIDER)
                 state.mode = "slider"
@@ -479,7 +512,9 @@ def patch(on_incompatible: OnIncompatiblePolicy = "warn") -> CompatibilityReport
                 state.orientation = str(orientation)
                 _capture_bg(canvas, state)
 
-                created = state.ensure_surface(canvas, orig_itemconfig=orig_itemconfig)
+                created = not state.surface_initialized
+                if created:
+                    state.surface_initialized = True
                 if state.fg_color is not None or state.slider_color is not None:
                     state.schedule_render(canvas, orig_itemconfig=orig_itemconfig)
                 return created
@@ -520,9 +555,6 @@ def patch(on_incompatible: OnIncompatiblePolicy = "warn") -> CompatibilityReport
                         self, width, height, corner_radius, border_spacing, start_value, end_value, orientation
                     )
                 canvas = self._canvas
-                if not canvas.winfo_exists():
-                    return False
-
                 state = get_or_create_state(canvas)
                 _clear_legacy_tags(canvas, ("border_parts", "scrollbar_parts"), state=state, group_bit=_TAG_GROUP_SCROLLBAR)
                 state.mode = "scrollbar"
@@ -535,7 +567,9 @@ def patch(on_incompatible: OnIncompatiblePolicy = "warn") -> CompatibilityReport
                 state.orientation = str(orientation)
                 _capture_bg(canvas, state)
 
-                created = state.ensure_surface(canvas, orig_itemconfig=orig_itemconfig)
+                created = not state.surface_initialized
+                if created:
+                    state.surface_initialized = True
                 if state.scrollbar_color is not None:
                     state.schedule_render(canvas, orig_itemconfig=orig_itemconfig)
                 return created
@@ -569,9 +603,6 @@ def patch(on_incompatible: OnIncompatiblePolicy = "warn") -> CompatibilityReport
                         self, width, height, corner_radius, border_width, left_section_width
                     )
                 canvas = self._canvas
-                if not canvas.winfo_exists():
-                    return False
-
                 state = get_or_create_state(canvas)
                 _clear_legacy_tags(
                     canvas,
@@ -587,7 +618,9 @@ def patch(on_incompatible: OnIncompatiblePolicy = "warn") -> CompatibilityReport
                 state.left_section_width = lsw
                 _capture_bg(canvas, state)
 
-                created = state.ensure_surface(canvas, orig_itemconfig=orig_itemconfig)
+                created = not state.surface_initialized
+                if created:
+                    state.surface_initialized = True
                 if state.left_fg_color is not None or state.right_fg_color is not None:
                     state.schedule_render(canvas, orig_itemconfig=orig_itemconfig)
                 return created
@@ -603,6 +636,84 @@ def patch(on_incompatible: OnIncompatiblePolicy = "warn") -> CompatibilityReport
             "draw_rounded_rect_with_border_vertical_split",
             patched_draw_rounded_rect_with_border_vertical_split,
         )
+
+    # 80/20 event-overhead bypass (inspired by ../tkblend's native event handler):
+    # replace CustomTkinter's <Configure> bindings with raw-Tcl callbacks that skip
+    # tkinter._substitute (19-field Event construction) and filter bubbled child
+    # events in Tcl for CTk/CTkToplevel.
+    try:
+        import customtkinter as _ctk  # type: ignore
+
+        ctk_base = getattr(_ctk.windows.widgets.core_widget_classes, "CTkBaseClass", None)
+        if ctk_base is not None and hasattr(ctk_base, "__init__"):
+            orig_base_init = ctk_base.__init__
+
+            def patched_base_init(self: Any, *args: Any, **kwargs: Any) -> Any:
+                res = orig_base_init(self, *args, **kwargs)
+                try:
+                    _install_fast_base_configure(self)
+                except Exception:
+                    pass
+                return res
+
+            _save_and_set(ctk_base, "__init__", patched_base_init)
+
+        for cls_name in ("CTk", "CTkToplevel"):
+            cls = getattr(_ctk, cls_name, None)
+            if cls is not None and hasattr(cls, "__init__"):
+                orig_cls_init = cls.__init__
+
+                def _make_toplevel_init(orig_fn: Any):
+                    def patched_toplevel_init(self: Any, *args: Any, **kwargs: Any) -> Any:
+                        res = orig_fn(self, *args, **kwargs)
+                        try:
+                            _install_fast_toplevel_configure(self)
+                        except Exception:
+                            pass
+                        return res
+
+                    return patched_toplevel_init
+
+                _save_and_set(cls, "__init__", _make_toplevel_init(orig_cls_init))
+
+        # CTkScrollbar binds <Button-1> via tag_bind on "border_parts" and "scrollbar_parts"
+        # which are removed when draw_rounded_scrollbar renders to a single surface image.
+        # Bind <Button-1> directly on the canvas so clicking/dragging initializes
+        # _motion_center_offset and preserves thumb-grab offset vs track-jump behavior.
+        ctk_scrollbar = getattr(_ctk, "CTkScrollbar", None)
+        if ctk_scrollbar is not None and hasattr(ctk_scrollbar, "_create_bindings"):
+            orig_sb_create_bindings = ctk_scrollbar._create_bindings
+
+            def patched_scrollbar_create_bindings(self: Any, sequence: str | None = None) -> Any:
+                res = orig_sb_create_bindings(self, sequence)
+                if sequence is None or sequence == "<Button-1>":
+                    if not hasattr(self, "_motion_center_offset"):
+                        self._motion_center_offset = 0
+
+                    def _on_scrollbar_button1(event: Any) -> None:
+                        scaled_bs = self._apply_widget_scaling(self._border_spacing)
+                        if self._orientation == "vertical":
+                            scaled_len = self._apply_widget_scaling(self._current_height)
+                            pos = event.y
+                        else:
+                            scaled_len = self._apply_widget_scaling(self._current_width)
+                            pos = event.x
+                        track = scaled_len - 2 * scaled_bs
+                        if track > 0:
+                            start_v, end_v = self._get_scrollbar_values_for_minimum_pixel_size()
+                            thumb_start = scaled_bs + start_v * track
+                            thumb_end = scaled_bs + end_v * track
+                            if thumb_start <= pos <= thumb_end:
+                                self._clicked_scrollbar(event)
+                                return
+                        self._clicked(event)
+
+                    self._canvas.bind("<Button-1>", _on_scrollbar_button1)
+                return res
+
+            _save_and_set(ctk_scrollbar, "_create_bindings", patched_scrollbar_create_bindings)
+    except Exception:
+        pass
 
     _target_classes["CTkCanvas"] = ctk_canvas
     _target_classes["DrawEngine"] = draw_engine

@@ -87,27 +87,29 @@ def test_ctk_frame_and_button_render_with_patch(clean_patch, ctk_root):
     frame.pack()
     ctk_root.update_idletasks()
 
-    # Canvas should contain the ctk_boost_surface PhotoImage item
+    # Canvas should contain 9-slice ctk_boost_surface items (4 corner images + rects)
     surface_items = frame._canvas.find_withtag("ctk_boost_surface")
-    assert len(surface_items) == 1
-    assert frame._canvas.type(surface_items[0]) == "image"
+    assert len(surface_items) >= 4
+    types = [frame._canvas.type(i) for i in surface_items]
+    assert types.count("image") == 4
+    assert "rectangle" in types
 
-    # Reconfiguring color and geometry reuses the same surface item
+    # Reconfiguring color and geometry reuses the same canvas items
     frame.configure(fg_color="#228833", width=180, height=90)
     ctk_root.update_idletasks()
     assert frame._canvas.find_withtag("ctk_boost_surface") == surface_items
 
-    # Transparent fg_color should still succeed cleanly
+    # Transparent fg_color should still succeed cleanly (corners stay, fill rects deleted)
     frame.configure(fg_color="transparent")
     ctk_root.update_idletasks()
-    assert len(frame._canvas.find_withtag("ctk_boost_surface")) == 1
+    assert len(frame._canvas.find_withtag("ctk_boost_surface")) >= 4
 
     # CTkButton with text preserves text item above ctk_boost_surface
     btn = ctk.CTkButton(ctk_root, text="Hello", corner_radius=8, width=120, height=36)
     btn.pack()
     ctk_root.update_idletasks()
     btn_surface = btn._canvas.find_withtag("ctk_boost_surface")
-    assert len(btn_surface) == 1
+    assert len(btn_surface) >= 4
     assert btn._text_label is not None
 
     frame.destroy()
@@ -130,7 +132,7 @@ def test_named_tk_color_resolution(clean_patch, ctk_root):
     frame.pack()
     ctk_root.update_idletasks()
 
-    assert len(frame._canvas.find_withtag("ctk_boost_surface")) == 1
+    assert len(frame._canvas.find_withtag("ctk_boost_surface")) >= 1
     frame.destroy()
 
 
@@ -172,11 +174,54 @@ def test_new_widgets_render_with_patch(clean_patch, ctk_root):
 
     for w in (pb, sl, sb, opt, cb):
         surface_items = w._canvas.find_withtag("ctk_boost_surface")
-        assert len(surface_items) == 1, f"{type(w).__name__} missing ctk_boost_surface"
-        assert w._canvas.type(surface_items[0]) == "image"
+        assert len(surface_items) >= 1, f"{type(w).__name__} missing ctk_boost_surface"
+        if isinstance(w, (ctk.CTkProgressBar, ctk.CTkSlider, ctk.CTkScrollbar)):
+            assert len(surface_items) == 1
+            assert w._canvas.type(surface_items[0]) == "image"
 
     for w in (pb, sl, sb, opt, cb):
         w.destroy()
+
+
+def test_scrollbar_click_and_drag_with_patch(clean_patch, ctk_root):
+    ctk_boost = clean_patch
+    orig_sb_bindings = ctk.CTkScrollbar._create_bindings
+    ctk_boost.patch()
+    assert ctk.CTkScrollbar._create_bindings is not orig_sb_bindings
+
+    win = ctk.CTkToplevel(ctk_root)
+    win.geometry("120x240")
+    events = []
+    sb = ctk.CTkScrollbar(win, width=16, height=200, command=lambda *args: events.append(args))
+    sb.set(0.2, 0.5)
+    sb.pack()
+    win.update()
+
+    # Clicking on the thumb (y=70 for [0.2, 0.5] of 200px) should grab without jumping
+    sb._canvas.event_generate("<Button-1>", x=8, y=70)
+    win.update()
+    assert hasattr(sb, "_motion_center_offset")
+    assert sb._start_value == pytest.approx(0.2)
+    assert sb._end_value == pytest.approx(0.5)
+
+    # Dragging should move smoothly without raising AttributeError
+    events.clear()
+    sb._canvas.event_generate("<B1-Motion>", x=8, y=120)
+    win.update()
+    assert events and events[-1][0] == "moveto"
+    assert sb._start_value > 0.2
+
+    # Clicking on the track (near bottom, y=180) should reset offset to 0 and jump
+    sb.set(0.0, 0.2)
+    win.update()
+    sb._canvas.event_generate("<Button-1>", x=8, y=180)
+    win.update()
+    assert sb._motion_center_offset == 0
+    assert sb._end_value > 0.5
+
+    win.destroy()
+    ctk_boost.unpatch()
+    assert ctk.CTkScrollbar._create_bindings is orig_sb_bindings
 
 
 def test_photo_reuse_and_coalesced_redraw(clean_patch, ctk_root):
@@ -201,20 +246,30 @@ def test_photo_reuse_and_coalesced_redraw(clean_patch, ctk_root):
 
     st = bridge.get_state(frame._canvas)
     assert st is not None
-    initial_photo = st.photo
+    assert st.ns_active is True
+    initial_items = frame._canvas.find_withtag("ctk_boost_surface")
     initial_stats = bridge.get_profile_stats()
-    assert initial_stats["photo_realloc_count"] == 1
+    assert initial_stats["photo_realloc_count"] == 4  # 4 cached corner PhotoImages
 
-    # Multiple rapid size/color mutations before idle should reuse PhotoImage and coalesce renders
+    # Multiple rapid size/color mutations before idle should reuse corners and coalesce renders
     bridge.reset_profile_stats()
     for i in range(10):
         frame.configure(width=400 + i, height=300 + i, fg_color="#228833" if i % 2 else "#336699")
     ctk_root.update_idletasks()
 
     after_stats = bridge.get_profile_stats()
-    assert st.photo is initial_photo
-    assert after_stats["photo_realloc_count"] == 0
+    assert frame._canvas.find_withtag("ctk_boost_surface") == initial_items
     assert after_stats["py_render_calls"] == 1
+
+    # Resize-only should create ZERO new PhotoImages and run ZERO native rasters/blits
+    bridge.reset_profile_stats()
+    for i in range(10):
+        frame.configure(width=420 + i * 5, height=320 + i * 5)
+        ctk_root.update_idletasks()
+    resize_stats = bridge.get_profile_stats()
+    assert resize_stats["photo_realloc_count"] == 0
+    assert resize_stats["native_render_count"] == 0
+    assert resize_stats["native_blit_count"] == 0
 
     frame.destroy()
     bridge.set_profiling_enabled(False)

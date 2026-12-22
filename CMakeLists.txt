@@ -12,39 +12,9 @@ option(CTK_BOOST_BUILD_TESTS "Build the pure C++ GoogleTest suite" OFF)
 option(CTK_BOOST_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 
 # ------------------------------------------------------------------------------
-# CPM.cmake Dependencies
+# Dependencies (pure C++20 SDF rasterizer — no Blend2D / AsmJit required)
 # ------------------------------------------------------------------------------
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/CPM.cmake)
-
-# AsmJit (populated without adding directly so Blend2D configures it)
-CPMAddPackage(
-    NAME asmjit
-    GITHUB_REPOSITORY asmjit/asmjit
-    GIT_TAG master
-    GIT_SHALLOW TRUE
-    DOWNLOAD_ONLY YES
-)
-set(ASMJIT_DIR "${asmjit_SOURCE_DIR}" CACHE PATH "AsmJit directory for Blend2D" FORCE)
-set(ASMJIT_STATIC ON CACHE BOOL "Build static AsmJit library" FORCE)
-set(ASMJIT_TEST OFF CACHE BOOL "Build AsmJit tests" FORCE)
-set(ASMJIT_NO_CUSTOM_ALLOCATOR ON CACHE BOOL "Disable AsmJit custom allocator" FORCE)
-set(ASMJIT_NO_INSTALL ON CACHE BOOL "Disable AsmJit install" FORCE)
-
-# Blend2D
-set(_PRE_BLEND2D_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
-CPMAddPackage(
-    NAME blend2d
-    GITHUB_REPOSITORY blend2d/blend2d
-    GIT_TAG master
-    GIT_SHALLOW TRUE
-    OPTIONS
-        "BLEND2D_STATIC ON"
-        "BLEND2D_TEST OFF"
-        "BLEND2D_NO_JIT OFF"
-        "BLEND2D_NO_STDCXX OFF"
-        "BLEND2D_NO_INSTALL ON"
-)
-set(CMAKE_CXX_FLAGS "${_PRE_BLEND2D_CXX_FLAGS}")
 
 # ------------------------------------------------------------------------------
 # Helper for compiler/sanitizer flags
@@ -82,10 +52,7 @@ add_library(ctk_boost_core STATIC
 target_include_directories(ctk_boost_core
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/include
-        ${blend2d_SOURCE_DIR}
-        ${blend2d_SOURCE_DIR}/blend2d
 )
-target_link_libraries(ctk_boost_core PUBLIC blend2d::blend2d)
 ctk_boost_apply_flags(ctk_boost_core)
 
 # ------------------------------------------------------------------------------

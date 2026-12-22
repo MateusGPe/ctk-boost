@@ -204,7 +204,7 @@ bool render_with_radii(
 } // namespace
 
 NB_MODULE(_ctk_boost, m) {
-    m.doc() = "ctk-boost Blend2D rendering backend";
+    m.doc() = "ctk-boost pure C++20 SDF rendering backend";
 
     m.def(
         "parse_color",
@@ -249,6 +249,47 @@ NB_MODULE(_ctk_boost, m) {
         .def_prop_ro("last_raster_ns", &Renderer::last_raster_ns)
         .def_prop_ro("total_raster_ns", &Renderer::total_raster_ns)
         .def("reset_stats", &Renderer::reset_stats)
+        .def("set_logical_size", &Renderer::set_logical_size, "width"_a, "height"_a)
+        .def(
+            "render_rounded_rect_corner",
+            [](Renderer& self,
+               int size,
+               int corner_index,
+               double radius,
+               double border_width,
+               const std::string& fill_color,
+               const std::string& border_color,
+               const std::string& bg_color,
+               double scale,
+               bool unpremultiply_alpha) {
+                if (size <= 0) {
+                    throw nb::value_error("corner size must be a positive integer");
+                }
+                if (corner_index < 0 || corner_index > 3) {
+                    throw nb::value_error("corner_index must be in 0..3 (TL, TR, BR, BL)");
+                }
+                return self.render_rounded_rect_corner(
+                    size,
+                    corner_index,
+                    radius,
+                    border_width,
+                    parse_or_throw(fill_color, "fill_color"),
+                    parse_or_throw(border_color, "border_color"),
+                    parse_or_throw(bg_color, "bg_color"),
+                    scale,
+                    unpremultiply_alpha
+                );
+            },
+            "size"_a,
+            "corner_index"_a,
+            "radius"_a,
+            "border_width"_a = 0.0,
+            "fill_color"_a = "#000000",
+            "border_color"_a = "#000000",
+            "bg_color"_a = "#00000000",
+            "scale"_a = 1.0,
+            "unpremultiply_alpha"_a = false
+        )
         .def(
             "render_rounded_rect",
             [](Renderer& self,
