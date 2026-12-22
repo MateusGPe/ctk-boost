@@ -70,9 +70,6 @@ inline int init_tk_stubs(Tcl_Interp* interp) {
         if (!pkg_data) return TCL_ERROR;
         const auto* tk_info = reinterpret_cast<const TkStubInfoShim*>(pkg_data);
         tkStubsPtr = const_cast<struct TkStubs*>(tk_info->tkStubsPtr);
-#if defined(_WIN32) || defined(__CYGWIN__)
-        tkPlatStubsPtr = const_cast<struct TkPlatStubs*>(tk_info->tkPlatStubsPtr);
-#endif
     }
 #endif
 
